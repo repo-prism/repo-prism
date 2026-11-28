@@ -230,8 +230,10 @@ pnpm release:dry
 产出 11 个文件：三平台桌面安装包 + 四目标 CLI 二进制 + 四目标 MCP 二进制
 （`repoprism-*` / `repoprism-mcp-*`），**全部是 draft release**，需人工确认后发布。
 当前**不做代码签名**（macOS 未公证、Windows 未签名），安装时会有系统警告 —— 这是已知情况。
+签名与公证的落地方案（Apple Developer / Developer ID / 公证、Windows OV 证书 / Azure Key Vault 等）
+见 [`docs/SIGNING.md`](docs/SIGNING.md)。
 
-当前版本 **0.5.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
+当前版本 **0.6.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
 版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 npm 安装入口 `@repoprism/mcp` 由 [`.github/workflows/npm-publish.yml`](.github/workflows/npm-publish.yml)

@@ -18,13 +18,19 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "要发布的版本号（须与仓库内八处版本声明一致，如 0.5.0）"
+        description: "要发布的版本号（须与仓库内八处版本声明一致，如 0.6.0）"
         required: true
         type: string
       run_id:
         description: "产出二进制的 release workflow run id（留空则取最近一次成功 release）"
         required: false
         type: string
+  # 细粒度 PAT 无法触发 workflow_dispatch（GitHub 限制：即使有 admin 权限也返回 403
+  # "Resource not accessible by personal access token"），因此补一条 tag push 路径：
+  # 推 npm-publish-vX.Y.Z 标签即可发布，版本从 tag 名解析，run_id 留空取最近成功 release。
+  # 该前缀不会匹配 release.yml 的 v*.*.*，也不会触发 ci.yml（仅 branches/PR）。
+  push:
+    tags: ["npm-publish-v*"]
 
 permissions:
   actions: read
@@ -39,13 +45,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 归一化两种触发方式的入参：
+      #   - workflow_dispatch：读 inputs.version / inputs.run_id
+      #   - tag push（npm-publish-vX.Y.Z）：版本从 tag 名去掉前缀，run_id 留空
+      # 下游步骤一律读 steps.params.outputs.*，不再直接依赖 inputs。
+      - name: Resolve publish parameters
+        id: params
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_RUN: ${{ inputs.run_id }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            version="$IN_VERSION"
+            run_id="$IN_RUN"
+          else
+            version="${TAG_NAME#npm-publish-}"
+            version="${version#v}"
+            run_id=""
+          fi
+          if [ -z "$version" ]; then
+            echo "::error::无法解析要发布的版本号"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "resolved version=$version run_id=${run_id:-<latest-success>}"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: "https://registry.npmjs.org"
 
       - name: Verify all eight version declarations match the input
-        run: node scripts/check-versions.mjs --expect "${{ inputs.version }}"
+        run: node scripts/check-versions.mjs --expect "${{ steps.params.outputs.version }}"
 
       # 早失败：先确认 Secret 存在、token 有效且指向正确的账号，并给出可操作的错误。
       # 只做只读 whoami，不发布；能挡住「Secret 没配 / token 过期 / 填错账号」三类错误。
@@ -72,7 +106,7 @@ jobs:
         id: src
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_RUN: ${{ inputs.run_id }}
+          INPUT_RUN: ${{ steps.params.outputs.run_id }}
         run: |
           set -euo pipefail
           if [ -n "$INPUT_RUN" ]; then
@@ -98,7 +132,7 @@ jobs:
 
       - name: Assemble platform packages
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.params.outputs.version }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -146,7 +180,7 @@ jobs:
           lj.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
           PY
           # 组装后再次校验，防止二进制复制过程中的版本漂移
-          node scripts/check-versions.mjs --expect "${{ inputs.version }}"
+          node scripts/check-versions.mjs --expect "${{ steps.params.outputs.version }}"
 
       - name: Dry-run pack — list exactly what will ship
         # npm pack 的 --prefix 不会切到包目录（实测会把整个仓库当包打），
@@ -169,7 +203,7 @@ jobs:
       - name: Publish 4 platform packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.params.outputs.version }}
         run: |
           set -euo pipefail
           for p in linux-x64 darwin-x64 darwin-arm64 win32-x64; do
@@ -198,7 +232,7 @@ jobs:
       - name: Publish launcher (main package)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.params.outputs.version }}
         run: |
           set -euo pipefail
           if bash scripts/npm-published.sh "@repoprism/mcp" "$VERSION" >/dev/null 2>&1; then
@@ -224,7 +258,7 @@ jobs:
       # 端点即刻可读，重试只是兜住 registry 极端情况下的秒级最终一致性。
       - name: Verify published package resolves
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.params.outputs.version }}
         run: |
           set -euo pipefail
           pkg="@repoprism/mcp"
