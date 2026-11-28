@@ -1,8 +1,8 @@
 use repo_prism_core::{
-    build_commit_prompt, classify_input_path, git_runtime, BlobPreview, ChangeAnalysis,
-    CommitDetail, CommitInfo, Diff, Git, LineStats, OllamaConfig, OllamaSummarizer, PathProbe,
-    RemoteInfo, RepoSet, RepoSnapshot, Summarizer, WorkspaceInfo, DEFAULT_ENDPOINT, DEFAULT_MODEL,
-    DEFAULT_TIMEOUT_SECS, MIN_GIT_VERSION,
+    build_commit_prompt, classify_input_path, git_runtime, BlameEntry, BlobPreview, ChangeAnalysis,
+    CommitDetail, CommitInfo, Diff, Git, Hotspot, LineStats, OllamaConfig, OllamaSummarizer,
+    PathProbe, RemoteInfo, RepoSet, RepoSnapshot, Summarizer, WorkspaceInfo, DEFAULT_ENDPOINT,
+    DEFAULT_MODEL, DEFAULT_TIMEOUT_SECS, MIN_GIT_VERSION,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -241,6 +241,28 @@ fn get_workspace(path: String, state: State<'_, AppState>) -> Result<WorkspaceIn
     with_git(&state, &path, Git::workspace)
 }
 
+/// 逐行归属（TASK-022）。与 workspace 同属「按需命令」：一次子进程，
+/// 前端只在用户点开 blame 面板时才调，不进快照路径。
+#[tauri::command]
+fn get_blame(
+    path: String,
+    rev: String,
+    file_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<BlameEntry>, String> {
+    with_git(&state, &path, |git| git.blame(&rev, &file_path))
+}
+
+/// 文件热度（TASK-023）。同样是一次子进程的按需命令，不进快照路径。
+#[tauri::command]
+fn get_hotspots(
+    path: String,
+    limit: usize,
+    state: State<'_, AppState>,
+) -> Result<Vec<Hotspot>, String> {
+    with_git(&state, &path, |git| git.hotspots(limit))
+}
+
 fn analyze(git: &Git) -> Result<ChangeAnalysis, String> {
     let snapshot = git.snapshot().map_err(|e| e.to_string())?;
     let stats = git
@@ -429,6 +451,8 @@ pub fn run() {
             analyze_changes,
             get_remote_info,
             get_workspace,
+            get_blame,
+            get_hotspots,
             get_blob_preview,
             list_open_repos,
             close_repo,

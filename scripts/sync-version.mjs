@@ -50,6 +50,9 @@ rewrite("Cargo.toml", (s) =>
 // 3. tauri.conf.json
 rewrite("src-tauri/tauri.conf.json", setJsonVersion);
 
+// 3b. Claude Code 插件清单（G-01）：随主版本走，避免插件停在旧版本
+rewrite("repo-prism-plugin/.claude-plugin/plugin.json", setJsonVersion);
+
 // 4. launcher package.json：自身 version + 4 条 optionalDependencies
 rewrite("npm/launcher/package.json", (s) => {
   let out = setJsonVersion(s);

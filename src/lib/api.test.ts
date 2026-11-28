@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import analysisContract from "../../contracts/analysis.json";
 import snapshotContract from "../../contracts/snapshot.json";
 import workspaceContract from "../../contracts/workspace.json";
-import { analyzeChanges, getWorkspace, inspectRepo } from "./api";
+import { analyzeChanges, getBlame, getDiff, getHotspots, getWorkspace, inspectRepo } from "./api";
 import { WireContractError } from "./wireContract";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -58,4 +58,66 @@ describe("受管入口的严格解析", () => {
       await expect(call()).rejects.toThrow(WireContractError);
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// P-14 / TASK-022 / TASK-023：新增的按需命令接线。
+// 这三个函数是本轮新加的「UI ↔ invoke」入口；用假 invoke 钉住它们的
+// 参数转发与字段校验，改函数签名/字段名会在 CI 上红，而不是等人工点界面。
+// ---------------------------------------------------------------------------
+
+describe("按需命令入口的接线", () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset();
+  });
+
+  it("getBlame 转发 path/rev/file 并校验每个字段", async () => {
+    const good = [
+      {
+        line: 1,
+        commit: "a".repeat(40),
+        short_commit: "aaaaaaa",
+        author: "A",
+        author_mail: "a@e.c",
+        author_time: "1",
+        text: "hello",
+      },
+    ];
+    mockedInvoke.mockResolvedValueOnce(good);
+    const got = await getBlame("/repo", "HEAD", "src/main.rs");
+    expect(got).toHaveLength(1);
+    expect(mockedInvoke).toHaveBeenCalledWith("get_blame", {
+      path: "/repo",
+      rev: "HEAD",
+      filePath: "src/main.rs",
+    });
+  });
+
+  it("getBlame 缺字段时抛错而不是静默渲染空白", async () => {
+    const broken = [{ line: 1, commit: "x", short_commit: "x" }];
+    mockedInvoke.mockResolvedValueOnce(broken);
+    await expect(getBlame("/repo", "HEAD", "a")).rejects.toThrow(/缺字段/);
+  });
+
+  it("getBlame 非数组返回被拒", async () => {
+    mockedInvoke.mockResolvedValueOnce({ nope: true });
+    await expect(getBlame("/repo", "HEAD", "a")).rejects.toThrow(/数组/);
+  });
+
+  it("getHotspots 转发 path/limit", async () => {
+    const good = [
+      { path: "a.rs", commits: 3, additions: 5, deletions: 2, last_active: "2026-01-01" },
+    ];
+    mockedInvoke.mockResolvedValueOnce(good);
+    const got = await getHotspots("/repo", 7);
+    expect(got).toHaveLength(1);
+    expect(mockedInvoke).toHaveBeenCalledWith("get_hotspots", { path: "/repo", limit: 7 });
+  });
+
+  it("getDiff 把空的 from/to 转成 null（工作区语义）", async () => {
+    const emptyDiff = { files: [], truncated: false, patch: "" };
+    mockedInvoke.mockResolvedValueOnce(emptyDiff);
+    await getDiff("/repo");
+    expect(mockedInvoke).toHaveBeenCalledWith("get_diff", { path: "/repo", from: null, to: null });
+  });
 });

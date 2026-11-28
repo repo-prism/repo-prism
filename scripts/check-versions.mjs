@@ -232,6 +232,11 @@ function main() {
       path: "npm/launcher/package.json",
       version: JSON.parse(read("npm/launcher/package.json")).version,
     },
+    {
+      // Claude Code 插件清单（G-01）：插件随主版本一起走，不能停在旧版本。
+      path: "repo-prism-plugin/.claude-plugin/plugin.json",
+      version: JSON.parse(read("repo-prism-plugin/.claude-plugin/plugin.json")).version,
+    },
   ];
   for (const platform of config.platforms) {
     const shortName = platform.npmPackage.split("/")[1];

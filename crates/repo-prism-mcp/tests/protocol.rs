@@ -148,7 +148,7 @@ fn initialize_reports_protocol_and_capabilities() {
 }
 
 #[test]
-fn tools_list_exposes_exactly_seven_readonly_tools() {
+fn tools_list_exposes_exactly_twelve_readonly_tools() {
     let responses = serve(&format!(
         "{}\n",
         request(1, "tools/list", serde_json::json!({}))
@@ -168,14 +168,21 @@ fn tools_list_exposes_exactly_seven_readonly_tools() {
             "repoprism_remote",
             "repoprism_blob",
             "repoprism_impact",
+            "repoprism_workspace",
+            "repoprism_sessions",
+            "repoprism_review_pack",
+            "repoprism_blame",
+            "repoprism_hotspots",
         ],
         "工具集变化必须是有意的：多一个工具就是多一处 Agent 能触发的只读面"
     );
 
-    // 每个工具都必须声明 inputSchema 与 path 参数（客户端据此校验调用）
+    // 每个工具都必须声明 inputSchema 与描述；除 sessions 外都必须有 path 参数。
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object");
-        assert_eq!(tool["inputSchema"]["required"][0], "path");
+        if tool["name"] != "repoprism_sessions" {
+            assert_eq!(tool["inputSchema"]["required"][0], "path");
+        }
         assert!(
             tool["description"].as_str().is_some_and(|d| !d.is_empty()),
             "工具必须有描述，Agent 靠它选工具"
@@ -720,4 +727,195 @@ fn non_repository_path_is_reported_as_invalid_params() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn workspace_tool_returns_structured_state() {
+    let repo = TempRepo::new("workspace");
+    repo.write("a.txt", "hello\n");
+    repo.commit("c1");
+
+    let responses = serve(&format!(
+        "{}\n",
+        call_tool(
+            1,
+            "repoprism_workspace",
+            serde_json::json!({ "path": repo.path_str() })
+        )
+    ));
+
+    assert_eq!(
+        responses[0]["result"]["isError"], false,
+        "{:?}",
+        responses[0]
+    );
+    let data = content_json(&responses[0]);
+    // WorkspaceInfo 至少要有 worktrees / stashes 两个数组字段。
+    assert!(data["worktrees"].is_array(), "缺少 worktrees：{data}");
+    assert!(data["stashes"].is_array(), "缺少 stashes：{data}");
+}
+
+#[test]
+fn sessions_tool_lists_open_repositories_in_this_process() {
+    let repo = TempRepo::new("sessions");
+    repo.write("a.txt", "x\n");
+    repo.commit("c1");
+
+    // 同一个进程内：先 inspect 打开仓库，再 sessions 查——必须能看到它。
+    let input = format!(
+        "{}\n{}\n",
+        call_tool(
+            1,
+            "repoprism_inspect",
+            serde_json::json!({ "path": repo.path_str() })
+        ),
+        call_tool(2, "repoprism_sessions", serde_json::json!({}))
+    );
+    let responses = serve(&input);
+
+    assert_eq!(responses.len(), 2);
+    let data = content_json(&responses[1]);
+    assert_eq!(data["count"], 1, "刚 inspect 过的仓库应在会话表里");
+    assert_eq!(data["cap"], 8);
+    assert_eq!(data["scope"], "process-private");
+    let open = data["open"].as_array().expect("open 应为数组");
+    assert!(open
+        .iter()
+        .any(|v| v.as_str() == Some(repo.path_str().as_str())));
+}
+
+#[test]
+fn sessions_tool_is_empty_in_a_fresh_process() {
+    let responses = serve(&format!(
+        "{}\n",
+        call_tool(1, "repoprism_sessions", serde_json::json!({}))
+    ));
+    let data = content_json(&responses[0]);
+    assert_eq!(data["count"], 0, "新进程的会话表应为空");
+    assert!(data["open"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn review_pack_packs_evidence_with_budget() {
+    let repo = TempRepo::new("reviewpack");
+    repo.write("a.txt", "hello\n");
+    repo.commit("c1");
+    repo.write("b.txt", "world\n");
+    repo.commit("c2");
+
+    let responses = serve(&format!(
+        "{}\n",
+        call_tool(
+            1,
+            "repoprism_review_pack",
+            serde_json::json!({ "path": repo.path_str(), "commits": 2 })
+        )
+    ));
+
+    assert_eq!(
+        responses[0]["result"]["isError"], false,
+        "{:?}",
+        responses[0]
+    );
+    let data = content_json(&responses[0]);
+    assert!(data["snapshot"].is_object(), "状态是最高优先级，必须在");
+    assert!(data["risks"].is_object(), "风险是次高优先级，应在");
+    assert!(data["commits"].is_array());
+    assert_eq!(data["truncated"], false, "默认预算下不该截断");
+}
+
+#[test]
+fn review_pack_drops_low_priority_sections_first() {
+    let repo = TempRepo::new("reviewpack-budget");
+    repo.write("a.txt", "hello\n");
+    repo.commit("c1");
+    repo.write(".env", "SECRET=1\n");
+    repo.commit("c2");
+
+    // 极小预算：只有最高优先级 section 能留下，低的应被丢弃并标记。
+    let responses = serve(&format!(
+        "{}\n",
+        call_tool(
+            1,
+            "repoprism_review_pack",
+            serde_json::json!({ "path": repo.path_str(), "max_chars": 1000, "commits": 5 })
+        )
+    ));
+
+    let data = content_json(&responses[0]);
+    assert_eq!(data["truncated"], true, "极小预算必须标记截断");
+    assert!(data["snapshot"].is_object(), "最高优先级 snapshot 不能被丢");
+    let dropped = data["truncated_sections"]
+        .as_array()
+        .expect("truncated_sections 应为数组");
+    assert!(!dropped.is_empty(), "应有被丢弃的 section");
+    // 低优先级 section 不该出现在保留结果里（丢弃的字段与被丢名单一致）。
+    for name in ["commits", "impact"] {
+        if dropped.iter().any(|v| v.as_str() == Some(name)) {
+            assert!(data.get(name).is_none(), "{name} 被标记丢弃却仍在结果里");
+        }
+    }
+}
+
+#[test]
+fn blame_tool_returns_per_line_authorship() {
+    let repo = TempRepo::new("blame");
+    repo.write("a.txt", "line1\nline2\n");
+    repo.commit("c1");
+
+    let responses = serve(&format!(
+        "{}\n",
+        call_tool(
+            1,
+            "repoprism_blame",
+            serde_json::json!({ "path": repo.path_str(), "file": "a.txt" })
+        )
+    ));
+
+    assert_eq!(
+        responses[0]["result"]["isError"], false,
+        "{:?}",
+        responses[0]
+    );
+    let data = content_json(&responses[0]);
+    let lines = data.as_array().expect("blame 结果应为数组");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["line"], 1);
+    assert_eq!(lines[0]["text"], "line1");
+    assert_eq!(lines[0]["author"], "Test User");
+    assert!(lines[0]["commit"].as_str().is_some_and(|s| s.len() >= 40));
+}
+
+#[test]
+fn hotspots_tool_ranks_files_by_history() {
+    let repo = TempRepo::new("hotspots");
+    repo.write("a.txt", "one\n");
+    repo.commit("c1");
+    repo.write("a.txt", "one\ntwo\n");
+    repo.commit("c2");
+
+    let responses = serve(&format!(
+        "{}\n",
+        call_tool(
+            1,
+            "repoprism_hotspots",
+            serde_json::json!({ "path": repo.path_str(), "limit": 10 })
+        )
+    ));
+
+    assert_eq!(
+        responses[0]["result"]["isError"], false,
+        "{:?}",
+        responses[0]
+    );
+    let data = content_json(&responses[0]);
+    let spots = data.as_array().expect("hotspots 结果应为数组");
+    assert!(!spots.is_empty());
+    let a = spots
+        .iter()
+        .find(|s| s["path"] == "a.txt")
+        .expect("应有 a.txt");
+    assert_eq!(a["commits"], 2);
+    assert!(a["additions"].is_number());
+    assert!(a["last_active"].is_string());
 }

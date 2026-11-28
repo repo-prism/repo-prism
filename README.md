@@ -249,5 +249,9 @@ npm 安装入口 `@repoprism/mcp` 由 [`.github/workflows/npm-publish.yml`](.git
 | `ROADMAP.md` | 产品血统、编号规则与阶段计划 |
 | `CHANGELOG.md` | 版本历史（Keep a Changelog 格式） |
 | `docs/RELEASE.md` | 发布流程与人工验收步骤 |
+| `docs/SIGNING.md` | 代码签名与公证方案（等证书） |
+| `docs/EXPANSION-USER-MANUAL.md` | 扩展落地中需用户本人操作的步骤（客户端联调 / Ollama / 插件上架） |
+| `docs/EXPANSION-GROWTH-CARDS.md` | 增长卡 G-01~G-04 状态 |
+| `docs/integration-matrix.md` | MCP 客户端联调矩阵（待真实数据） |
 | `TASKS/` | 任务卡（血统编号；工程补丁见 `TASKS/patch/`） |
-| `ADR/` | 架构决策记录 |
+| `ADR/` | 架构决策记录（003 已裁决 A；004 媒体边界） |

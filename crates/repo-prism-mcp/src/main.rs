@@ -201,8 +201,116 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
+        },
+        {
+            "name": "repoprism_workspace",
+            "description": "Read a repository's workspace state: worktrees, stashes, and in-progress operations (merge / rebase / cherry-pick / revert / bisect). Read-only. Use this when you need to know what is currently happening in the repository beyond the commit graph.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path to a local Git repository" }
+                },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "repoprism_sessions",
+            "description": "List the Git repositories currently open in this MCP server process's session cache. This is a process-private, in-memory view: it starts empty on restart and is not a global state. Takes no arguments and spawns no subprocess.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        },
+        {
+            "name": "repoprism_review_pack",
+            "description": "One call returns the structured evidence needed to review a repository: current state, local risk analysis, change-impact estimate, and recent commits. Composed from other read-only tools — fully local, no network, no model calls. Never reads blob contents. Use max_chars to cap the response size; low-priority sections are dropped first and flagged in truncated_sections.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path to a local Git repository" },
+                    "max_chars": { "type": "integer", "default": 12000, "minimum": 1000, "maximum": 40000,
+                        "description": "Budget for the packed text. Lower-priority sections are dropped first." },
+                    "commits": { "type": "integer", "default": 5, "minimum": 0, "maximum": 50,
+                        "description": "How many recent commits to include (lowest-priority section)." }
+                },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "repoprism_blame",
+            "description": "Read per-line authorship (blame) for a file at a revision. Returns each line with its commit, author, and time. Read-only, one subprocess. Use this to understand who last changed specific lines.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path to a local Git repository" },
+                    "file": { "type": "string", "description": "Path of the file inside the repository" },
+                    "rev": { "type": "string", "default": "HEAD", "description": "Revision to blame" }
+                },
+                "required": ["path", "file"]
+            }
+        },
+        {
+            "name": "repoprism_hotspots",
+            "description": "Rank files by historical change frequency: commits, added/deleted lines, and last-active time. Read-only, one subprocess, derived from git log. This is change frequency, NOT a semantic dependency graph.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path to a local Git repository" },
+                    "limit": { "type": "integer", "default": 20, "minimum": 1, "maximum": 200,
+                        "description": "Maximum number of hotspot files to return." }
+                },
+                "required": ["path"]
+            }
         }
     ])
+}
+
+/// 按字符预算裁剪已渲染的 section。
+///
+/// 调用方传入的 section 顺序即优先级（高 → 低），超预算时从尾部开始丢弃，
+/// 保证状态/风险这类关键证据优先保留。
+///
+/// - `sections`: 已按 REVIEW_SECTIONS 顺序排好的 (名称, JSON 值) 列表
+/// - `max_chars`: 文本预算
+///
+/// 返回 (保留的 JSON 对象, 被丢弃的 section 名列表)。每个 section 要么完整保留、
+/// 要么整个丢弃——绝不切半个对象，否则 Agent 拿到的是非法证据。
+fn pack_with_budget(
+    sections: Vec<(&'static str, Value)>,
+    max_chars: usize,
+) -> (Value, Vec<String>) {
+    // 每个 section 单独序列化后的长度，作为累加预算的依据。
+    let rendered: Vec<(&'static str, Value, usize)> = sections
+        .into_iter()
+        .map(|(name, value)| {
+            let len = serde_json::to_string(&value)
+                .map(|s| s.chars().count())
+                .unwrap_or(0);
+            (name, value, len)
+        })
+        .collect();
+
+    // 按顺序贪心保留：只要加上这一个不超预算就留下。
+    let mut kept: Vec<(&'static str, Value)> = Vec::new();
+    let mut used = 0usize;
+    let mut dropped = Vec::new();
+    for (name, value, len) in rendered {
+        if used + len <= max_chars {
+            used += len;
+            kept.push((name, value));
+        } else {
+            dropped.push(name.to_string());
+        }
+    }
+
+    let mut obj = serde_json::Map::new();
+    for (name, value) in kept {
+        obj.insert(name.to_string(), value);
+    }
+    obj.insert("truncated".to_string(), json!(!dropped.is_empty()));
+    obj.insert("truncated_sections".to_string(), json!(dropped));
+    (Value::Object(obj), dropped)
 }
 
 fn call_tool(params: &Value) -> Result<Value, RpcError> {
@@ -313,6 +421,100 @@ fn call_tool(params: &Value) -> Result<Value, RpcError> {
             let q = ImpactQuery::validate(query_paths, window, top)
                 .map_err(|e| RpcError::invalid_params(e.to_string()))?;
             to_json_text(git.impact(&q).map_err(tool_failure)?)?
+        }
+        "repoprism_workspace" => {
+            let path = arg_str(&args, "path")?;
+            to_json_text(open(&path)?.workspace().map_err(tool_failure)?)?
+        }
+        "repoprism_blame" => {
+            let path = arg_str(&args, "path")?;
+            let file = arg_str(&args, "file")?;
+            let rev = args.get("rev").and_then(Value::as_str).unwrap_or("HEAD");
+            to_json_text(open(&path)?.blame(rev, &file).map_err(tool_failure)?)?
+        }
+        "repoprism_hotspots" => {
+            let path = arg_str(&args, "path")?;
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            to_json_text(
+                open(&path)?
+                    .hotspots(limit.clamp(1, 200))
+                    .map_err(tool_failure)?,
+            )?
+        }
+        "repoprism_sessions" => {
+            let set = sessions();
+            to_json_text(json!({
+                "open": set.roots().into_iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                "count": set.len(),
+                "cap": set.cap(),
+                "scope": "process-private",
+            }))?
+        }
+        "repoprism_review_pack" => {
+            let path = arg_str(&args, "path")?;
+            let max_chars = args
+                .get("max_chars")
+                .and_then(Value::as_u64)
+                .unwrap_or(12000) as usize;
+            let max_chars = max_chars.clamp(1000, 40000);
+            let commit_count = args.get("commits").and_then(Value::as_u64).unwrap_or(5) as usize;
+            let commit_count = commit_count.min(50);
+
+            let git = open(&path)?;
+            let snapshot = git.snapshot().map_err(tool_failure)?;
+
+            // 风险分析（纯本地规则 + 行数统计），失败则退化为空分析，不让整包失败。
+            let risks = {
+                let stats = git
+                    .working_tree_stats()
+                    .unwrap_or_else(|_| LineStats::new());
+                ChangeAnalysis::from_status_and_stats(&snapshot.status, &stats)
+            };
+
+            // 影响面：用当前未提交改动作为查询路径；无改动或失败都退化为 null section。
+            let impact = {
+                let mut paths = Vec::new();
+                for group in [
+                    &snapshot.status.conflicts,
+                    &snapshot.status.staged,
+                    &snapshot.status.unstaged,
+                ] {
+                    for change in group {
+                        paths.push(change.path.clone());
+                    }
+                }
+                if paths.is_empty() {
+                    Value::Null
+                } else {
+                    ImpactQuery::validate(paths, 200, 20)
+                        .ok()
+                        .and_then(|q| git.impact(&q).ok())
+                        .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+                        .unwrap_or(Value::Null)
+                }
+            };
+
+            // 最近提交（最低优先级）。
+            let commits = if commit_count == 0 {
+                json!([])
+            } else {
+                serde_json::to_value(git.commits(commit_count, 0).unwrap_or_default())
+                    .unwrap_or(json!([]))
+            };
+
+            let (packed, _) = pack_with_budget(
+                vec![
+                    (
+                        "snapshot",
+                        serde_json::to_value(&snapshot).unwrap_or(Value::Null),
+                    ),
+                    ("risks", serde_json::to_value(&risks).unwrap_or(Value::Null)),
+                    ("impact", impact),
+                    ("commits", commits),
+                ],
+                max_chars,
+            );
+            to_json_text(packed)?
         }
         other => return Err(RpcError::method_not_found(other)),
     };

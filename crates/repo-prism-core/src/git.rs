@@ -348,6 +348,35 @@ impl Git {
         })
     }
 
+    /// 逐行归属（TASK-022）。**恰好 1 次子进程**，按需调用，不进 `snapshot()`。
+    ///
+    /// 用 `--line-porcelain` 让每一行都重复完整元数据（作者/时间），
+    /// 这样解析不必跨块维护状态，也不会因行归属分组而错位。
+    /// 文件不存在或版本不对时返回空列表（命令失败不致命，与 `run_bytes` 的语义一致）。
+    pub fn blame(&self, rev: &str, path: &str) -> Result<Vec<BlameEntry>> {
+        // git blame 不接受 `rev:path`（那是 cat-file 的语法），必须是 `rev -- path`。
+        let raw = self
+            .run_bytes(&["blame", "--line-porcelain", rev, "--", path])?
+            .unwrap_or_default();
+        Ok(parse_blame_porcelain(&raw))
+    }
+
+    /// 文件热度（TASK-023）。**恰好 1 次子进程**，按需调用，不进 `snapshot()`。
+    ///
+    /// 用 `\x1e` 作记录分隔，避免提交日期 / 路径里的空格造成歧义。
+    /// `limit` 截断到前 N 个热点文件（0 表示不截断）。
+    pub fn hotspots(&self, limit: usize) -> Result<Vec<Hotspot>> {
+        let fmt = "--format=%x1e%H%x1e%aI";
+        let raw = self
+            .run_bytes(&["log", "--numstat", fmt])?
+            .unwrap_or_default();
+        let mut out = parse_numstat_history(&raw);
+        if limit > 0 && out.len() > limit {
+            out.truncate(limit);
+        }
+        Ok(out)
+    }
+
     /// 读取提交图。
     ///
     /// **恰好 2 次子进程**：`git log` + 一次 `for-each-ref`（ref 映射）。
@@ -1446,13 +1475,143 @@ fn encode_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// 解析 `git blame --line-porcelain` 的输出（TASK-022）。
+///
+/// porcelain 格式的每条记录：第一行是 `<sha> <orig-line> <final-line> [<num-lines>]`，
+/// 随后是若干 `<key> <value>` 元数据行，最后一行以 TAB 开头的是文件内容正文。
+/// 用 `--line-porcelain -z`？不：porcelain 的元数据是逐行的、值里不含 NUL，
+/// 而正文行可能含任意字节 —— 所以正文取「第一个 TAB 之后的全部字节」，不按行切开正文。
+///
+/// 纯函数、不碰 Git，可脱离仓库单测。
+fn parse_blame_porcelain(raw: &[u8]) -> Vec<BlameEntry> {
+    let text = String::from_utf8_lossy(raw);
+    let mut entries = Vec::new();
+    let mut cur_sha = String::new();
+    let mut author = String::new();
+    let mut author_mail = String::new();
+    let mut author_time = String::new();
+    let mut line_no: u32 = 0;
+
+    for line in text.split('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        // 正文行：以 TAB 开头。取 TAB 之后的内容，按 final-line 号落一条记录。
+        if let Some(content) = line.strip_prefix('\t') {
+            if cur_sha.is_empty() {
+                continue;
+            }
+            entries.push(BlameEntry {
+                line: line_no,
+                commit: cur_sha.clone(),
+                short_commit: cur_sha.chars().take(7).collect(),
+                author: author.clone(),
+                author_mail: author_mail.clone(),
+                author_time: author_time.clone(),
+                text: content.to_string(),
+            });
+            continue;
+        }
+        // 记录头：<40-hex> <orig> <final> [<group-size>]
+        let mut parts = line.splitn(4, ' ');
+        let first = parts.next().unwrap_or("");
+        if first.len() >= 40 && first.chars().all(|c| c.is_ascii_hexdigit()) {
+            // 新的归属块开始；final-line 是第 3 个字段。
+            let final_line = parts
+                .nth(1)
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(1);
+            cur_sha = first.to_string();
+            line_no = final_line;
+            // 新块开始时清空上一块的元数据？porcelain 的每行都重复全部元数据，
+            // 因此不清空也安全；但为稳妥，遇到新 sha 就重置。
+            if entries.last().is_some_and(|e| e.commit != cur_sha) {
+                author.clear();
+                author_mail.clear();
+                author_time.clear();
+            }
+            continue;
+        }
+        // 元数据行。
+        if let Some(v) = line.strip_prefix("author ") {
+            author = v.to_string();
+        } else if let Some(v) = line.strip_prefix("author-mail ") {
+            author_mail = v.trim_matches(['<', '>']).to_string();
+        } else if let Some(v) = line.strip_prefix("author-time ") {
+            author_time = v.to_string();
+        }
+        // 其余元数据（summary / committer / filename 等）本模型不需要。
+    }
+    entries
+}
+
+/// 解析 `git log --numstat --format=<record>` 的输出（TASK-023）。
+///
+/// 每条提交以 `\x1e<sha>\x1e<date>` 起始，后跟若干 `add\tdel\tpath` 行。
+/// 按路径聚合提交数 / 增删行数；`log` 默认按时间倒序，因此某路径第一次
+/// 出现时的日期就是它的最近活跃时间。二进制文件（`-`）计数记 0。
+/// 纯函数，不碰 Git。
+fn parse_numstat_history(raw: &[u8]) -> Vec<Hotspot> {
+    use std::collections::HashMap as Hm;
+    let text = String::from_utf8_lossy(raw);
+    // path -> (commits, additions, deletions, last_active)
+    let mut agg: Hm<String, (u32, u64, u64, String)> = Hm::new();
+    let mut current_date = String::new();
+
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('\x1e') {
+            // 形如 `<sha>\x1e<date>`。取第二个 \x1e 之后的日期。
+            current_date = rest
+                .split_once('\x1e')
+                .map(|(_, date)| date)
+                .unwrap_or("")
+                .to_string();
+            continue;
+        }
+        let mut parts = line.splitn(3, '\t');
+        let add = parts.next().unwrap_or("");
+        let del = parts.next().unwrap_or("");
+        let path = parts.next().unwrap_or("");
+        if path.is_empty() || path.starts_with('\x1e') {
+            continue;
+        }
+        let entry = agg
+            .entry(path.to_string())
+            .or_insert((0, 0, 0, current_date.clone()));
+        entry.0 += 1;
+        if add != "-" {
+            entry.1 += add.parse::<u64>().unwrap_or(0);
+            entry.2 += del.parse::<u64>().unwrap_or(0);
+        }
+    }
+
+    let mut out: Vec<Hotspot> = agg
+        .into_iter()
+        .map(
+            |(path, (commits, additions, deletions, last_active))| Hotspot {
+                path,
+                commits,
+                additions,
+                deletions,
+                last_active,
+            },
+        )
+        .collect();
+    // 改动次数多的在前，同次数按路径排序（稳定输出）。
+    out.sort_by(|a, b| b.commits.cmp(&a.commits).then_with(|| a.path.cmp(&b.path)));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         blob_spec, bytes_to_text, cap_hex_bytes, cap_patch, cap_text_preview, classify_blob,
-        hex_dump, looks_like_svg, parse_ahead_behind, parse_head_meta, parse_lfs_pointer,
-        parse_remote, parse_stashes, parse_worktrees, read_number, state_from_markers,
-        HEX_PREVIEW_BYTES, MAX_DIFF_BYTES, MAX_PREVIEW_TEXT_BYTES,
+        hex_dump, looks_like_svg, parse_ahead_behind, parse_blame_porcelain, parse_head_meta,
+        parse_lfs_pointer, parse_numstat_history, parse_remote, parse_stashes, parse_worktrees,
+        read_number, state_from_markers, HEX_PREVIEW_BYTES, MAX_DIFF_BYTES, MAX_PREVIEW_TEXT_BYTES,
     };
     use crate::model::{BlobKind, ImageFormat, RepoState};
     // 布局解析测试用的是 Unix 绝对路径，Windows 上那三个用例整体不编译，
@@ -2109,5 +2268,82 @@ stash@{1}\x1f9f8e7d6\x1fWIP on main: 1a2b3c4 first\n\x1e";
         .expect("包含点段的路径应被规范化");
         assert_eq!(git_dir, PathBuf::from("/Users/me/Code/demo/.git"));
         assert_eq!(common_dir, PathBuf::from("/Users/me/Code/demo/.git"));
+    }
+
+    #[test]
+    fn parse_blame_reads_every_line_with_its_metadata() {
+        let sha = "1234567890abcdef1234567890abcdef12345678";
+        let raw = format!(
+            "{sha} 1 1 2\n\
+author Alice\n\
+author-mail <alice@example.com>\n\
+author-time 1700000000\n\
+summary first\n\
+\tline one\n\
+{sha} 2 2 2\n\
+author Bob\n\
+author-mail <bob@example.com>\n\
+author-time 1700000001\n\
+summary first\n\
+\tline two\n"
+        );
+        let entries = parse_blame_porcelain(raw.as_bytes());
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].line, 1);
+        assert_eq!(entries[0].author, "Alice");
+        assert_eq!(entries[0].author_mail, "alice@example.com");
+        assert_eq!(entries[0].text, "line one");
+        assert_eq!(entries[0].short_commit, "1234567");
+        assert_eq!(entries[1].line, 2);
+        assert_eq!(entries[1].author, "Bob");
+        assert_eq!(entries[1].text, "line two");
+    }
+
+    #[test]
+    fn parse_blame_handles_empty_and_unicode_text() {
+        assert!(parse_blame_porcelain(b"").is_empty());
+        let sha = "abcdef1234567890abcdef1234567890abcdef12";
+        let raw = format!(
+            "{sha} 1 1 1\nauthor 张三\nauthor-mail <z@example.com>\nauthor-time 1\n\t中文行 内容\n"
+        );
+        let entries = parse_blame_porcelain(raw.as_bytes());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].author, "张三");
+        assert_eq!(entries[0].text, "中文行 内容");
+    }
+
+    #[test]
+    fn parse_numstat_history_aggregates_per_path() {
+        let sha1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let sha2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let raw = format!(
+            "\x1e{sha1}\x1e2026-01-02T00:00:00+08:00\n\
+\n\
+1\t1\ta.txt\n\
+5\t0\tb.txt\n\
+\x1e{sha2}\x1e2026-01-01T00:00:00+08:00\n\
+\n\
+2\t0\ta.txt\n\
+-\t-\timage.png\n"
+        );
+        let spots = parse_numstat_history(raw.as_bytes());
+        assert_eq!(spots.len(), 3);
+        // a.txt: 2 commits, 3 add, 1 del, 最近活跃 01-02
+        let a = spots.iter().find(|s| s.path == "a.txt").unwrap();
+        assert_eq!(a.commits, 2);
+        assert_eq!(a.additions, 3);
+        assert_eq!(a.deletions, 1);
+        assert_eq!(a.last_active, "2026-01-02T00:00:00+08:00");
+        // 二进制文件计数 0
+        let img = spots.iter().find(|s| s.path == "image.png").unwrap();
+        assert_eq!(img.commits, 1);
+        assert_eq!(img.additions, 0);
+        // 按 commits 降序，a.txt 第一
+        assert_eq!(spots[0].path, "a.txt");
+    }
+
+    #[test]
+    fn parse_numstat_history_handles_empty() {
+        assert!(parse_numstat_history(b"").is_empty());
     }
 }

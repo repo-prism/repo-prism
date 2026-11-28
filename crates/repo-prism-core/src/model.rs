@@ -395,3 +395,41 @@ pub enum DiffLineKind {
     Add,
     Del,
 }
+
+/// 逐行归属信息（TASK-022）。`git blame --line-porcelain` 的解析结果。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BlameEntry {
+    /// 文件内的行号（从 1 开始）。
+    pub line: u32,
+    /// 该行最后一次改动的提交完整 SHA。
+    pub commit: String,
+    /// 该提交的短 SHA（便于界面展示）。
+    pub short_commit: String,
+    /// 作者名。
+    pub author: String,
+    /// 作者邮箱。
+    pub author_mail: String,
+    /// ISO 8601 作者时间。
+    pub author_time: String,
+    /// 行内容（原文，去尾换行）。
+    pub text: String,
+}
+
+/// 文件热度（TASK-023）：历史的「改动频繁度」聚合。
+///
+/// 注意这是**历史共变的另一种视角**：`Neighbor` 回答「谁和我一起改」，
+/// `Hotspot` 回答「这个文件本身被改了多少次」。两者都基于 `git log`，
+/// 都不是语义依赖图。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hotspot {
+    /// 仓库内路径。
+    pub path: String,
+    /// 历史上改动过该文件的提交数。
+    pub commits: u32,
+    /// 累计新增行数。
+    pub additions: u64,
+    /// 累计删除行数。
+    pub deletions: u64,
+    /// 最近一次改动的作者时间（ISO 8601）。
+    pub last_active: String,
+}

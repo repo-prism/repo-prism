@@ -2,10 +2,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { AiSettingsPanel } from "./components/AiSettingsPanel";
+import { BlamePanel } from "./components/BlamePanel";
 import { BranchList } from "./components/BranchList";
 import { ChangesPanel } from "./components/ChangesPanel";
 import { CommitDetail } from "./components/CommitDetail";
 import { CommitGraph } from "./components/CommitGraph";
+import { DiffRangePanel } from "./components/DiffRangePanel";
+import { HotspotsPanel } from "./components/HotspotsPanel";
 import { IntegrationBar } from "./components/IntegrationBar";
 import { RepoHeader } from "./components/RepoHeader";
 import { RepoSwitcher } from "./components/RepoSwitcher";
@@ -83,6 +86,9 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aiSettings, setAiSettings] = useState<AiSettings | null>(null);
+  const [blameOpen, setBlameOpen] = useState(false);
+  const [hotspotsOpen, setHotspotsOpen] = useState(false);
+  const [diffRangeOpen, setDiffRangeOpen] = useState(false);
 
   // 设置一挂载就读：AI 按钮的可用状态不该等到用户打开设置面板才正确。
   useEffect(() => {
@@ -344,6 +350,36 @@ export default function App() {
               刷新
             </button>
           )}
+          {activePath !== null && (
+            <button
+              type="button"
+              className="refresh-btn"
+              onClick={() => setBlameOpen((v) => !v)}
+              title="查看文件的逐行归属（blame）"
+            >
+              {blameOpen ? "收起归属" : "逐行归属"}
+            </button>
+          )}
+          {activePath !== null && (
+            <button
+              type="button"
+              className="refresh-btn"
+              onClick={() => setHotspotsOpen((v) => !v)}
+              title="查看文件历史热度"
+            >
+              {hotspotsOpen ? "收起热度" : "文件热度"}
+            </button>
+          )}
+          {activePath !== null && (
+            <button
+              type="button"
+              className="refresh-btn"
+              onClick={() => setDiffRangeOpen((v) => !v)}
+              title="比较两个提交 / 分支 / 标签"
+            >
+              {diffRangeOpen ? "收起比较" : "比较差异"}
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -452,6 +488,13 @@ export default function App() {
             <WorkspacePanel key={`workspace-${activePath}`} repoPath={activePath} />
           </aside>
           <main className="main">
+            {blameOpen && <BlamePanel repoPath={activePath} onClose={() => setBlameOpen(false)} />}
+            {hotspotsOpen && (
+              <HotspotsPanel repoPath={activePath} onClose={() => setHotspotsOpen(false)} />
+            )}
+            {diffRangeOpen && (
+              <DiffRangePanel repoPath={activePath} onClose={() => setDiffRangeOpen(false)} />
+            )}
             <IntegrationBar remote={view.remote} />
             <ChangesPanel
               key={activePath}

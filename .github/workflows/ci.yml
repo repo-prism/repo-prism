@@ -149,7 +149,7 @@ jobs:
             const list=lines.find(x=>x.id===2);
             if(!init || !init.result || init.result.serverInfo.name!=="repoprism-mcp") throw new Error("initialize failed");
             const tools=list.result.tools;
-            if(tools.length!==7) throw new Error("expected 7 tools, got "+tools.length);
+            if(tools.length!==12) throw new Error("expected 12 tools, got "+tools.length);
             if(!tools.some(t=>t.name==="repoprism_impact")) throw new Error("missing repoprism_impact");
             console.log("smoke ok:", tools.map(t=>t.name).join(", "));
           '

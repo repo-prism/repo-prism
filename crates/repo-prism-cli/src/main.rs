@@ -61,6 +61,29 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Print per-line authorship (blame) for a file at a revision
+    Blame {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Revision to blame
+        #[arg(long, default_value = "HEAD")]
+        rev: String,
+        /// Path of the file **inside** the repository
+        #[arg(long)]
+        file: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print file hotspots from history (commits / lines per file)
+    Hotspots {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Limit to the top N files (0 = no limit)
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Print a file's content preview at a given revision
     Blob {
         #[arg(default_value = ".")]
@@ -179,6 +202,41 @@ fn main() -> Result<()> {
                 }
                 if d.truncated {
                     println!("\n(diff 超出上限已截断，内容不完整)");
+                }
+            })
+        }
+        Commands::Hotspots { path, limit, json } => {
+            let spots = Git::open(&path)?.hotspots(limit)?;
+            print_result(&spots, json, |ss| {
+                if ss.is_empty() {
+                    println!("(没有历史提交，无法统计热度)");
+                    return;
+                }
+                for s in ss {
+                    println!(
+                        "{:>5} commits  +{:<7} -{:<7} {}",
+                        s.commits, s.additions, s.deletions, s.path
+                    );
+                }
+            })
+        }
+        Commands::Blame {
+            path,
+            rev,
+            file,
+            json,
+        } => {
+            let entries = Git::open(&path)?.blame(&rev, &file)?;
+            print_result(&entries, json, |es| {
+                if es.is_empty() {
+                    println!("(没有逐行归属信息：文件不存在或该版本无此文件)");
+                    return;
+                }
+                for e in es {
+                    println!(
+                        "{:>4} {} {} {} | {}",
+                        e.line, e.short_commit, e.author, e.author_time, e.text
+                    );
                 }
             })
         }

@@ -129,6 +129,65 @@ export async function getWorkspace(path: string): Promise<WorkspaceInfo> {
 }
 
 // ---------------------------------------------------------------------------
+// 逐行归属 blame（TASK-022）
+//
+// 与 blob 预览同属「按需命令」：一次子进程，只有用户点开 blame 面板才调。
+// BlameEntry 是扁平结构（无枚举/可空/union），不进 P-13 线格式契约框架，
+// 但这里仍做字段存在性校验，字段漂了当场抛错而不是渲染空白。
+// ---------------------------------------------------------------------------
+
+export interface BlameEntry {
+  line: number;
+  commit: string;
+  short_commit: string;
+  author: string;
+  author_mail: string;
+  author_time: string;
+  text: string;
+}
+
+export interface Hotspot {
+  path: string;
+  commits: number;
+  additions: number;
+  deletions: number;
+  last_active: string;
+}
+
+/** 文件热度：一次子进程，按需调用（侧栏「热度」标签展开时才取）。 */
+export async function getHotspots(path: string, limit = 20): Promise<Hotspot[]> {
+  const wire = await invoke<unknown>("get_hotspots", { path, limit });
+  if (!Array.isArray(wire)) {
+    throw new Error(`get_hotspots 应返回数组，实际 ${typeof wire}`);
+  }
+  return wire as Hotspot[];
+}
+
+export async function getBlame(path: string, rev: string, file: string): Promise<BlameEntry[]> {
+  const wire = await invoke<unknown>("get_blame", { path, rev, filePath: file });
+  if (!Array.isArray(wire)) {
+    throw new Error(`get_blame 应返回数组，实际 ${typeof wire}`);
+  }
+  return wire.map((raw: unknown, i: number) => {
+    const o = raw as Record<string, unknown>;
+    for (const key of [
+      "line",
+      "commit",
+      "short_commit",
+      "author",
+      "author_mail",
+      "author_time",
+      "text",
+    ]) {
+      if (!(key in o)) {
+        throw new Error(`get_blame[${i}] 缺字段 ${key}`);
+      }
+    }
+    return o as unknown as BlameEntry;
+  });
+}
+
+// ---------------------------------------------------------------------------
 // blob 只读预览（US-3，补丁 P-10）
 //
 // 只有用户点开某个文件时才会调用 —— 它需要起 1–2 次子进程，且读的是真实字节，

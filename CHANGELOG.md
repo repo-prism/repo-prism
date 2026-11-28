@@ -16,6 +16,14 @@
 - **打开前预检与友好错误（预案）**：新增 `pathprobe` 模块，在启动 Git 子进程前识别远程地址、路径不存在、不是目录、权限不足、空输入；低版本 Git 只告警不拦截；仓库会话判定复用会话表，不增加首屏子进程。错误提示按原因给中文标题与下一步建议，技术原文折叠展示。
 - **环境诊断**：设置面板新增「环境诊断」，展示 Git 版本与最低要求、平台/架构、会话表占用，便于用户自助排障与报障。
 
+### 扩展（施工图第一批 ~ 第五批）
+
+- **MCP 工具 7 → 12**（TASK-021/022/023）：新增 `repoprism_workspace`（worktree/stash/进行中状态）、`repoprism_sessions`（进程内已开仓库）、`repoprism_review_pack`（一次调用编排状态+风险+影响面+提交，带 `max_chars` 预算截断）、`repoprism_blame`（逐行归属）、`repoprism_hotspots`（历史文件热度）。工具数真源 `project.config.json.mcp.toolCount` 同步 7→12，CI 冒烟断言同步。
+- **Blame / 文件热度 / 跨提交 Diff**（TASK-022/023/024）：core 新增 `Git::blame()` 与 `Git::hotspots()`（各恰好 1 次子进程、按需命令、不进快照），CLI 新增 `blame` / `hotspots` 子命令，桌面端新增三个按需面板（逐行归属、文件热度、比较差异）。
+- **UI 接线测试**（P-14）：假 invoke 钉住新增 API 入口的参数转发与字段校验（+5 测试）。
+- **ADR-003 裁决为 A**：PR/MR 视图暂不实现，TASK-020 关闭；US-10 维持 `[待实现]` 属主动决策。新增 ADR-004 媒体临时文件边界（TASK-025 排期最后）。
+- **版本与增长物料**：Claude Code 插件清单纳入版本真源（13→14 处），plugin.json 0.5.0→0.6.0；`sync-version` 自动同步；需用户本人操作的步骤见 `docs/EXPANSION-USER-MANUAL.md`。
+
 ## [0.6.0] - 2026-11-28
 
 ### Fixed
