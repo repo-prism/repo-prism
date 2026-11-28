@@ -152,6 +152,7 @@ jobs:
             export MACOSX_DEPLOYMENT_TARGET="$MIN_ENV"
           fi
           cargo build --release --locked -p repo-prism-cli --target ${{ matrix.target }}
+        shell: bash
         env:
           MIN_ENV: ${{ matrix.min_env }}
       - name: Verify macOS deployment target
@@ -220,6 +221,7 @@ jobs:
             export MACOSX_DEPLOYMENT_TARGET="$MIN_ENV"
           fi
           cargo build --release --locked -p repo-prism-mcp --target ${{ matrix.target }}
+        shell: bash
         env:
           MIN_ENV: ${{ matrix.min_env }}
       - name: Verify macOS deployment target
