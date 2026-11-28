@@ -215,6 +215,13 @@ jobs:
             echo "publishing $pkg"
             if ! out=$(npm publish --access public "npm/platforms/@repoprism/mcp-$p" 2>&1); then
               echo "$out"
+              # npm 2026 引入 staged 状态：publish 事务已入库但 version 端点在 staged 期仍返回 404，
+              # 上面的探测会漏判、导致重复 publish 撞 E409 "previously published/staged"。
+              # 二者都说明该版本已存在，视为成功跳过，不要让 job 假失败。
+              if echo "$out" | grep -qE 'E409|previously (published|staged)'; then
+                echo "SKIP $pkg@$VERSION (already published/staged — E409)"
+                continue
+              fi
               if echo "$out" | grep -q 'EOTP'; then
                 echo "::error::npm publish 被 2FA OTP 拦截（EOTP）——CI 无法交互输入 OTP。"
                 echo "::error::修复：npmjs.com → Access Tokens 重新生成 granular token，勾选 'Bypass two-factor authentication'，"
@@ -242,6 +249,11 @@ jobs:
           echo "publishing @repoprism/mcp (from ./npm/launcher)"
           if ! out=$(cd npm/launcher && npm publish --access public 2>&1); then
             echo "$out"
+            # 同平台包：staged 期探测漏判会撞 E409，视为已发布。
+            if echo "$out" | grep -qE 'E409|previously (published|staged)'; then
+              echo "SKIP @repoprism/mcp@$VERSION (already published/staged — E409)"
+              exit 0
+            fi
             if echo "$out" | grep -q 'EOTP'; then
               echo "::error::主包发布被 2FA OTP 拦截（EOTP）。修复方式同上一步与排障手册。"
             fi
@@ -252,23 +264,27 @@ jobs:
           fi
           echo "$out"
 
-      # 关键坑（2026-11-28 第四次实测）：publish 成功后 0.4 秒就 npm view 验证，
-      # 但 npm view 走完整 packument，CDN 传播要数分钟，立刻查就是 404 → job 误判失败。
-      # 发布其实已成功（dist-tags/tarball/签名齐全）。改用 version 端点 + 有界重试：
-      # 端点即刻可读，重试只是兜住 registry 极端情况下的秒级最终一致性。
+      # 关键坑（2026-11-28 第四次实测）：publish 成功后立刻 npm view 验证，
+      # npm view 走完整 packument，CDN 传播要数分钟，立刻查就是 404 → job 误判失败。
+      # 改用 version 端点 + 有界重试。2026-11-29 第五次实测又发现：npm 新增 staged 状态，
+      # publish 返回成功（甚至提示 "being processed"）后，主包 version 端点可能 2 分钟仍 404，
+      # 数分钟后才转为 200。因此把重试放宽到 30×10s（5 分钟），且超时只 warn 不 fail：
+      # publish 命令成功 + 上游 E409 幂等兜底已能保证发布正确，验证只是可观测性，
+      # 不该因为它把一次成功的发布标红（这正是前几次假失败的根源）。
       - name: Verify published package resolves
         env:
           VERSION: ${{ steps.params.outputs.version }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           pkg="@repoprism/mcp"
           attempt=0
-          max=12
+          max=30
           until bash scripts/npm-published.sh "$pkg" "$VERSION" >/dev/null 2>&1; do
             attempt=$((attempt + 1))
             if [ "$attempt" -ge "$max" ]; then
-              echo "::error::$pkg@$VERSION 在 ${max} 次重试后仍无法从 registry 验证；请查 registry 状态与发布日志。"
-              exit 1
+              echo "::warning::$pkg@$VERSION 在 ${max} 次重试（约 5 分钟）后 version 端点仍不可见。"
+              echo "::warning::publish 命令已返回成功，可能处于 npm staged 异步处理期；请稍后手动确认 registry。"
+              exit 0
             fi
             echo "verify attempt ${attempt}/${max}: version endpoint not visible yet, retry in 10s..."
             sleep 10
