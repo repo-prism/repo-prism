@@ -30,18 +30,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # tag 必须与三处版本号对齐。这一步挡的是「tag 打了 v0.2.0、安装包里
+      # tag 必须与八处版本号对齐。这一步挡的是「tag 打了 v0.2.0、安装包里
       # 还是 0.1.0」——这种事故只有用户装完才会发现。
       #
       # workflow_dispatch 若从分支触发（ref 不是 tag），就没有可比对的 tag，
-      # 此时退化为只校验三处一致 —— 直接拿分支名去比会得到一句莫名其妙的
+      # 此时退化为只校验八处一致 —— 直接拿分支名去比会得到一句莫名其妙的
       # 「版本号 0.1.0 与期望的 main 不一致」。
       - name: Version must match the tag
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             node scripts/check-versions.mjs --expect-ref "${GITHUB_REF}"
           else
-            echo "非 tag 触发（${GITHUB_REF}），只校验三处版本号一致"
+            echo "非 tag 触发（${GITHUB_REF}），只校验八处版本号一致"
             node scripts/check-versions.mjs
           fi
       # 发版这一刻再确认一次「只读宪法」没被破坏。Rust / 前端的门禁由 ci.yml
@@ -169,16 +169,24 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             name: repoprism-mcp-linux-x86_64
+            npm: linux-x64
+            npm_bin: repoprism-mcp
           - os: macos-latest
             target: aarch64-apple-darwin
             name: repoprism-mcp-macos-aarch64
+            npm: darwin-arm64
+            npm_bin: repoprism-mcp
           # 与 cli 同一策略：Intel 切片在 arm64 runner 上交叉编译，不依赖 macos-13
           - os: macos-latest
             target: x86_64-apple-darwin
             name: repoprism-mcp-macos-x86_64
+            npm: darwin-x64
+            npm_bin: repoprism-mcp
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: repoprism-mcp-windows-x86_64.exe
+            npm: win32-x64
+            npm_bin: repoprism-mcp.exe
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -201,3 +209,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           draft: true
           files: ${{ matrix.name }}
+      # 留存二进制供 npm-publish.yml 组装 4 个平台包。与 draft release 解耦：
+      # release 需人工点发布，npm 包由独立工作流手动触发，两者节奏不同。
+      - name: Upload binary artifact for npm packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-${{ matrix.npm }}
+          path: ${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 90

@@ -1,0 +1,15 @@
+{
+  "name": "repo-prism",
+  "owner": {
+    "name": "RepoPrism Contributors",
+    "url": "https://github.com/repo-prism"
+  },
+  "description": "Local, read-only Git intelligence for coding agents.",
+  "plugins": [
+    {
+      "name": "repo-prism",
+      "source": "./repo-prism-plugin",
+      "description": "Read-only change risk and co-change signals before edits and commits."
+    }
+  ]
+}

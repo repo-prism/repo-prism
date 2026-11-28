@@ -105,6 +105,51 @@ jobs:
       - run: pnpm check:commands
       # 类型检查与单测都过了，不代表产物能构建出来
       - run: pnpm build
-      # 版本号在三处独立声明（package.json / workspace Cargo.toml / tauri.conf.json）。
-      # 漂移要在这里就红，而不是等到打 tag 发版那一刻 —— 那时已经有安装包了。
+      # 版本号在八处独立声明（package.json / workspace Cargo.toml / tauri.conf.json /
+      # npm 主包 / 4 个平台包）。漂移要在这里就红，而不是等到打 tag 发版那一刻 ——
+      # 那时已经有安装包了。
       - run: pnpm release:dry
+
+  npm-smoke:
+    name: npm launcher stdio handshake
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # 冒烟测试不依赖已发布的平台包（CI 里它们还不存在）。本机编译 MCP 二进制，
+      # 放进 linux-x64 平台包的 bin/，让 launcher 走与线上完全相同的选包/透传路径。
+      - name: Build MCP binary and stage into linux-x64 platform package
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p repo-prism-mcp
+          cp target/release/repoprism-mcp npm/platforms/@repoprism/mcp-linux-x64/bin/repoprism-mcp
+          chmod +x npm/platforms/@repoprism/mcp-linux-x64/bin/repoprism-mcp
+      # 主包通过 optionalDependencies 找平台包。CI 里不发布、不联网下载，
+      # 用符号链接把本地平台包装进 node_modules，模拟真实安装后的解析路径。
+      - name: Link local platform package
+        run: |
+          set -euo pipefail
+          mkdir -p npm/launcher/node_modules/@repoprism
+          ln -s "$(pwd)/npm/platforms/@repoprism/mcp-linux-x64" npm/launcher/node_modules/@repoprism/mcp-linux-x64
+      - name: Simulate MCP stdio handshake via launcher
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | node npm/launcher/launcher.js > /tmp/out.jsonl
+          node -e '
+            const fs=require("fs");
+            const lines=fs.readFileSync("/tmp/out.jsonl","utf8").trim().split("\n").map(JSON.parse);
+            const init=lines.find(x=>x.id===1);
+            const list=lines.find(x=>x.id===2);
+            if(!init || !init.result || init.result.serverInfo.name!=="repoprism-mcp") throw new Error("initialize failed");
+            const tools=list.result.tools;
+            if(tools.length!==7) throw new Error("expected 7 tools, got "+tools.length);
+            if(!tools.some(t=>t.name==="repoprism_impact")) throw new Error("missing repoprism_impact");
+            console.log("smoke ok:", tools.map(t=>t.name).join(", "));
+          '

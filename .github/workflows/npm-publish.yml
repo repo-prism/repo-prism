@@ -1,0 +1,146 @@
+name: Publish npm packages
+
+# npm 包发布与 GitHub draft release **解耦**：
+#   - tag → release.yml → draft release（需人工点发布，产物可先审）
+#   - 人工确认 draft 无误后，再到 Actions 页手动触发本工作流发 npm
+# npm 一旦 publish 立即对所有人生效、不可覆盖，所以必须保留这道手动闸门。
+#
+# 前置条件：
+#   1. 仓库 Secrets 中有 NPM_TOKEN（npm automation token，具 publish 权限）
+#   2. 对应 tag 的 release.yml 已跑完，4 个 mcp-* artifact 仍在其保留期内
+#   3. 输入版本与 package.json / 各平台包版本一致（用 check-versions 校验）
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要发布的版本号（须与仓库内八处版本声明一致，如 0.5.0）"
+        required: true
+        type: string
+      run_id:
+        description: "产出二进制的 release workflow run id（留空则取最近一次成功 release）"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    name: Assemble and publish 5 npm packages
+    runs-on: ubuntu-latest
+    environment: npm-release   # 可在此 Environment 上配 required reviewers 再加一道人工闸门
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify all eight version declarations match the input
+        run: node scripts/check-versions.mjs --expect "${{ inputs.version }}"
+
+      # 解析要取哪个 run 的 artifact：显式 run_id 优先，否则取最近一次成功的 Release。
+      - name: Resolve source run id
+        id: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_RUN" ]; then
+            echo "run_id=$INPUT_RUN" >> "$GITHUB_OUTPUT"
+          else
+            rid=$(gh run list --workflow release.yml --status success --limit 1 --json databaseId -q '.[0].databaseId')
+            if [ -z "$rid" ]; then
+              echo "::error::找不到成功的 Release workflow run，请显式填写 run_id"
+              exit 1
+            fi
+            echo "run_id=$rid" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download 4 binary artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.src.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/mcp-artifacts
+          gh run download "$RUN_ID" --repo "${{ github.repository }}" -D /tmp/mcp-artifacts
+          echo "downloaded:"; find /tmp/mcp-artifacts -maxdepth 2 -type f -print
+
+      - name: Assemble platform packages
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, shutil, pathlib
+          ver = os.environ["VERSION"]
+          # artifact 目录名 → (平台 key, bin 文件名)
+          art = {
+            "mcp-linux-x64":    ("linux-x64",    "repoprism-mcp"),
+            "mcp-darwin-x64":   ("darwin-x64",   "repoprism-mcp"),
+            "mcp-darwin-arm64": ("darwin-arm64", "repoprism-mcp"),
+            "mcp-win32-x64":    ("win32-x64",    "repoprism-mcp.exe"),
+          }
+          for folder, (key, binname) in art.items():
+            src_dir = pathlib.Path("/tmp/mcp-artifacts") / folder
+            bins = list(src_dir.glob("repoprism-mcp*"))
+            if len(bins) != 1:
+                raise SystemExit(f"{folder}: 期望 1 个二进制，实际 {len(bins)} 个: {bins}")
+            dst = pathlib.Path("npm/platforms/@repoprism") / f"mcp-{key}" / "bin"
+            dst.mkdir(parents=True, exist_ok=True)
+            target = dst / binname
+            shutil.copy2(bins[0], target)
+            os.chmod(target, 0o755)
+            pj = dst.parent / "package.json"
+            d = json.loads(pj.read_text())
+            d["version"] = ver
+            pj.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+            print(f"assembled {key} <- {bins[0]} ({target.stat().st_size} bytes)")
+          # 主包版本同步
+          lj = pathlib.Path("npm/launcher/package.json")
+          d = json.loads(lj.read_text()); d["version"] = ver
+          lj.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+          for dep in d["optionalDependencies"]:
+              d["optionalDependencies"][dep] = ver
+          lj.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+          PY
+          # 组装后再次校验，防止二进制复制过程中的版本漂移
+          node scripts/check-versions.mjs --expect "${{ inputs.version }}"
+
+      - name: Dry-run pack — list exactly what will ship
+        # npm pack 的 --prefix 不会切到包目录（实测会把整个仓库当包打），
+        # 必须显式 cd 进每个包目录再 pack。files 字段保证只打该打的文件。
+        run: |
+          set -euo pipefail
+          (cd npm/launcher && npm pack --dry-run)
+          for p in linux-x64 darwin-x64 darwin-arm64 win32-x64; do
+            (cd "npm/platforms/@repoprism/mcp-$p" && npm pack --dry-run)
+          done
+
+      # 发布顺序：平台包先、主包后。主包的 optionalDependencies 指向已存在的版本，
+      # 避免用户装到「主包有了、平台包还没发」的半安装状态。
+      - name: Publish 4 platform packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          for p in linux-x64 darwin-x64 darwin-arm64 win32-x64; do
+            echo "publishing @repoprism/mcp-$p"
+            npm publish --access public "npm/platforms/@repoprism/mcp-$p"
+          done
+
+      - name: Publish launcher (main package)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public npm/launcher
+
+      - name: Verify published package resolves
+        run: |
+          set -euo pipefail
+          echo "published repoprism-mcp@${{ inputs.version }}"
+          npm view "repoprism-mcp@${{ inputs.version }}" version dist.tarball

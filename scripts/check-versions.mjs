@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // 版本一致性校验 —— 发布硬化的一部分。
 //
-// 为什么需要它：版本号在本项目里有**三处**独立声明，谁都能单独改。
+// 为什么需要它：版本号在本项目里有**八处**独立声明，谁都能单独改。
 // 只改一处就会出一个「界面显示 0.2.0、安装包元数据写 0.1.0」的版本，
 // 而且直到用户装完才发现。这个脚本把它们绑成一个断言：
 //
-//   1. package.json                → version
-//   2. Cargo.toml（workspace）     → [workspace.package] version
-//   3. src-tauri/tauri.conf.json   → version
+//   1. package.json                              → version
+//   2. Cargo.toml（workspace）                   → [workspace.package] version
+//   3. src-tauri/tauri.conf.json                 → version
+//   4. npm/launcher/package.json                 → version（新增 npm 主包）
+//   5–8. npm/platforms/@repoprism/mcp-<平台>/package.json → version（4 个平台包）
 //
 // 另外校验两件同样容易漏、而且会真的炸掉发布的事：
 //
@@ -144,7 +146,17 @@ function main() {
       path: "src-tauri/tauri.conf.json",
       version: JSON.parse(read("src-tauri/tauri.conf.json")).version,
     },
+    {
+      path: "npm/launcher/package.json",
+      version: JSON.parse(read("npm/launcher/package.json")).version,
+    },
   ];
+  // 4 个平台包用 optionalDependencies 发布，版本必须与主包一致，否则会出现
+  // 「主包装上了、平台包版本对不上」的半安装状态。逐个加入断言。
+  for (const dist of ["linux-x64", "darwin-x64", "darwin-arm64", "win32-x64"]) {
+    const path = `npm/platforms/@repoprism/mcp-${dist}/package.json`;
+    sources.push({ path, version: JSON.parse(read(path)).version });
+  }
 
   const failures = [];
 
@@ -152,7 +164,7 @@ function main() {
   if (unreadable.length > 0) {
     failures.push(`读不到版本号：${unreadable.map((source) => source.path).join("、")}`);
   } else if (new Set(sources.map((source) => source.version)).size !== 1) {
-    failures.push("三处版本号不一致：");
+    failures.push(`八处版本号不一致：`);
     for (const source of sources) {
       failures.push(`  ${source.version.padEnd(12)} ${source.path}`);
     }

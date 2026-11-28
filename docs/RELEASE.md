@@ -7,20 +7,26 @@
 | 事项 | 状态 |
 |------|------|
 | CI 在待发布的提交上全绿（`main`） | 必须 |
-| 三处版本号一致 | `pnpm release:dry` 校验 |
+| 八处版本号一致 | `pnpm release:dry` 校验 |
 | 管理员有仓库 `contents: write` 权限 | 打 tag 需要 |
 
 ## 1. 版本 bump
 
-版本号在本项目里有**三处**独立声明，必须同步改：
+版本号在本项目里有**八处**独立声明，必须同步改：
 
 | 文件 | 字段 |
 |------|------|
 | `package.json` | `version` |
 | `Cargo.toml` | `[workspace.package] version` |
 | `src-tauri/tauri.conf.json` | `version` |
+| `npm/launcher/package.json` | `version` + `optionalDependencies` 的 4 个版本 |
+| `npm/platforms/@repoprism/mcp-linux-x64/package.json` | `version` |
+| `npm/platforms/@repoprism/mcp-darwin-x64/package.json` | `version` |
+| `npm/platforms/@repoprism/mcp-darwin-arm64/package.json` | `version` |
+| `npm/platforms/@repoprism/mcp-win32-x64/package.json` | `version` |
 
 各 crate 自己的 `Cargo.toml` 写的是 `version.workspace = true`，自动继承，**不要**改成硬编码。
+`npm-publish.yml` 组装时也会按输入版本覆盖 npm 包版本并再次校验。
 
 改完先校验一遍：
 
@@ -33,7 +39,7 @@ pnpm release:dry
 
 | # | 检查 | 为什么 |
 |---|------|--------|
-| 1 | `package.json` / workspace `Cargo.toml` / `tauri.conf.json` 三处一致 | 三处都能被单独改 |
+| 1 | 上述八处版本号一致 | 八处都能被单独改 |
 | 2 | 每个 workspace 成员是**继承**版本而非硬编码 | v0.2.0 出过：`src-tauri/Cargo.toml` 硬编码 `0.1.0`，只有它没跟着走（P-06） |
 | 3 | **`Cargo.lock` 里各成员版本与当前版本号一致** | 漏提交锁文件时 CI 会顺手改掉它（CI 不带 `--locked`）而**显示绿**，只有 `release.yml` 的 `--locked` 构建会炸 —— 即打 tag 那一刻（P-06） |
 | 4 | `--expect` / `--expect-ref` 指定的版本号相符 | tag 与版本号对不上是最常见的发版事故 |
@@ -98,7 +104,7 @@ git push origin v0.3.0
 1. 下载三个平台的桌面安装包，各装一遍，打开仓库看四个视图是否正常
 2. 下载至少一个 CLI 二进制，`repoprism inspect . --json` 与 `repoprism skill --print` 各跑一次
 3. 下载一个 MCP 二进制，`echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./repoprism-mcp`
-   应列出 **6 个**工具名
+   应列出 **7 个**工具名（含 `repoprism_impact`）
 4. 确认 Release 说明与 `CHANGELOG.md` 一致
 
 **v0.4.0 另需看一眼的新能力**：桌面端的多仓库切换条（同时开两个仓库、点标签切换、点 × 关闭后焦点落到相邻标签）、CLI 的 `repoprism blob . --file <路径> --json`、MCP `tools/list` 应列出 **6 个**工具（`repoprism_blob` 是新增的那个）。
@@ -107,10 +113,23 @@ git push origin v0.3.0
 macOS 会报「无法验证开发者」、Windows 会报 SmartScreen 警告。这是已知情况，
 不要因为警告就以为产物坏了。
 
-## 6. 发布后
+## 6. 发布 npm 包（人工闸门，独立于 draft release）
+
+draft release 人工验收通过后，再到 Actions 页手动触发 `npm-publish.yml`：
+
+1. 确认 Secrets 中有 `NPM_TOKEN`（npm automation token，具 publish 权限）
+2. 输入本次版本号（须与八处声明一致）与产出二进制的 release run id
+3. 工作流会下载 4 个 MCP 二进制 artifact → 组装平台包 → 先发 4 个平台包 → 再发主包
+4. 验证：`npm view repoprism-mcp dist-tags.latest` 与干净容器 `npx -y repoprism-mcp` 握手返回 7 tools
+
+> npm 一旦 publish 立即生效且不可覆盖，所以这道手动闸门不能省。
+> 发错版本用 `npm deprecate repoprism-mcp@<ver> "use <next>"`，**不要 unpublish**。
+> 详见 `.github/workflows/npm-publish.yml` 顶部注释。
+
+## 7. 发布后
 
 - 手动把 draft release 点成 published
-- P1：Homebrew tap / winget manifest / npm 包
+- P1：Homebrew tap / winget manifest
 - P1：补代码签名与 macOS 公证（需要证书与 secrets，属独立任务卡）
 
 ## 版本号约定

@@ -7,7 +7,7 @@
 //! （AGENTS.md 的目录职责表）。因此只读约束与 GUI / CLI 共用同一套实现。
 
 use anyhow::Result;
-use repo_prism_core::{ChangeAnalysis, Git, LineStats, RepoSet, MAX_PREVIEW_BYTES};
+use repo_prism_core::{ChangeAnalysis, Git, ImpactQuery, LineStats, RepoSet, MAX_PREVIEW_BYTES};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::sync::{Arc, OnceLock};
@@ -183,6 +183,24 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path", "file"]
             }
+        },
+        {
+            "name": "repoprism_impact",
+            "description": "Estimate change impact from local Git history: files that historically co-changed with the given paths. Read-only, local, no dependency graph. This is temporal co-change, NOT a semantic dependency graph — it does not answer call chains, type references, or interface dependencies, and does not detect missing dependencies.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path to a local Git repository" },
+                    "files": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Changed file paths. If empty, the current uncommitted changes are used as query paths."
+                    },
+                    "window": { "type": "integer", "default": 200, "minimum": 1, "maximum": 500 },
+                    "top": { "type": "integer", "default": 20, "minimum": 1, "maximum": 50 }
+                },
+                "required": ["path"]
+            }
         }
     ])
 }
@@ -260,6 +278,41 @@ fn call_tool(params: &Value) -> Result<Value, RpcError> {
             } else {
                 to_json_text(git.blob_preview(rev, &file).map_err(tool_failure)?)?
             }
+        }
+        "repoprism_impact" => {
+            let path = arg_str(&args, "path")?;
+            let window = args.get("window").and_then(Value::as_u64).unwrap_or(200) as usize;
+            let top = args.get("top").and_then(Value::as_u64).unwrap_or(20) as usize;
+            let files: Vec<String> = args
+                .get("files")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let git = open(&path)?;
+            // files 为空时退化为「当前未提交改动」作为查询路径，服务零参数调用。
+            let query_paths = if files.is_empty() {
+                let snapshot = git.snapshot().map_err(tool_failure)?;
+                let mut paths = Vec::new();
+                for group in [
+                    &snapshot.status.conflicts,
+                    &snapshot.status.staged,
+                    &snapshot.status.unstaged,
+                ] {
+                    for change in group {
+                        paths.push(change.path.clone());
+                    }
+                }
+                paths
+            } else {
+                files
+            };
+            let q = ImpactQuery::validate(query_paths, window, top)
+                .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+            to_json_text(git.impact(&q).map_err(tool_failure)?)?
         }
         other => return Err(RpcError::method_not_found(other)),
     };

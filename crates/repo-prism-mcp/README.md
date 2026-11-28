@@ -49,6 +49,7 @@ cargo build -p repo-prism-mcp --release
 | `repoprism_analyze(path)` | 未提交改动的本地风险分析（纯本地规则，不调模型、不联网） |
 | `repoprism_remote(path)` | `origin` 的结构化 host / owner / repo / url；无 remote 时为 `null` |
 | `repoprism_blob(path, file, rev?, size_only?)` | 某个版本下单个文件的内容预览；`size_only` 为真时只报大小、不读内容 |
+| `repoprism_impact(path, files?, window?, top?)` | 基于历史共变的可能影响面（**非**语义依赖图；`files` 为空时用当前未提交改动） |
 
 `tools/call` 的返回值放在 `content[0].text` 里，是一个 JSON 值。
 

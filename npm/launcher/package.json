@@ -1,0 +1,34 @@
+{
+  "name": "repoprism-mcp",
+  "version": "0.5.0",
+  "description": "A 100% local, read-only MCP server for repository intelligence",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/repo-prism/repo-prism.git"
+  },
+  "homepage": "https://github.com/repo-prism/repo-prism#readme",
+  "keywords": [
+    "mcp",
+    "git",
+    "read-only",
+    "local",
+    "code-review",
+    "agent"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "repoprism-mcp": "launcher.js"
+  },
+  "files": [
+    "launcher.js"
+  ],
+  "optionalDependencies": {
+    "@repoprism/mcp-linux-x64": "0.5.0",
+    "@repoprism/mcp-darwin-x64": "0.5.0",
+    "@repoprism/mcp-darwin-arm64": "0.5.0",
+    "@repoprism/mcp-win32-x64": "0.5.0"
+  }
+}

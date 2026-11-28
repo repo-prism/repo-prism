@@ -67,8 +67,9 @@
 
 use repo_prism_core::{
     BlobKind, BlobPreview, BranchInfo, ChangeAnalysis, ChangeKind, FileChange, HeadInfo,
-    ImageFormat, RepoSnapshot, RepoState, Risk, RiskCounts, RiskLevel, StashInfo, StatusInfo,
-    TagInfo, UpstreamInfo, WorkspaceInfo, WorktreeInfo, MAX_PREVIEW_BYTES,
+    ImageFormat, ImpactReport, Neighbor, RepoSnapshot, RepoState, Risk, RiskCounts, RiskLevel,
+    StashInfo, StatusInfo, TagInfo, UpstreamInfo, WorkspaceInfo, WorktreeInfo, DEFAULT_TOP,
+    DEFAULT_WINDOW, MAX_PREVIEW_BYTES, MAX_SAMPLE_SHAS, MAX_TOP, MAX_WINDOW,
 };
 use serde_json::{from_value, json, to_value, Map, Value};
 use std::fs;
@@ -242,9 +243,11 @@ fn derive_object(root: &Value, path: &str, model: &Model) -> Value {
                 }
                 if let Some(variants) = find_union(model, &elem) {
                     unions.insert(field.clone(), derive_union(root, &elem, variants, model));
-                } else {
+                } else if items[0].is_object() {
                     shapes.insert(field.clone(), derive_object(root, &elem, model));
                 }
+                // 标量数组（如 sample_shas: string[]）的元素没有对象形状可推导，
+                // types 里的 "array" 已足够约束它；不为它插入 shapes 条目。
             }
             Value::Object(map) => {
                 types.insert(field.clone(), json!("object"));
@@ -809,12 +812,70 @@ fn blob_model() -> Model {
     }
 }
 
+// -- ImpactReport（US-11 / 历史共变，MCP 消费） ---------------------------
+
+fn impact_full() -> Value {
+    serialize(ImpactReport {
+        queried_paths: vec!["src/lib/api.ts".to_string()],
+        window_commits: 200,
+        neighbors: vec![Neighbor {
+            path: "src/lib/client.ts".to_string(),
+            co_changes: 17,
+            sample_shas: vec![
+                "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b".to_string(),
+                "2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c".to_string(),
+            ],
+        }],
+        method: "temporal-co-change".to_string(),
+        truncated: true,
+    })
+}
+
+fn impact_model() -> Model {
+    Model {
+        file: "impact.json",
+        rust_type: "repo_prism_core::ImpactReport",
+        // impact 只由 MCP 工具产出，前端 UI 不消费；ts_type 仅作说明。
+        ts_type: "(MCP only — not consumed by frontend)",
+        full: impact_full,
+        probe: |value| from_value::<ImpactReport>(value.clone()).is_ok(),
+        enums: vec![],
+        unions: vec![],
+        constants: json!({
+            "default_window": DEFAULT_WINDOW,
+            "max_window": MAX_WINDOW,
+            "default_top": DEFAULT_TOP,
+            "max_top": MAX_TOP,
+            "max_sample_shas": MAX_SAMPLE_SHAS,
+        }),
+        union_tag_path: None,
+        samples: vec![
+            Sample {
+                name: "full",
+                expect_tag: None,
+                value: impact_full,
+            },
+            Sample {
+                name: "empty_neighbors",
+                expect_tag: None,
+                value: || {
+                    let mut base = impact_full();
+                    base["neighbors"] = json!([]);
+                    base["truncated"] = json!(false);
+                    base
+                },
+            },
+        ],
+    }
+}
+
 fn models() -> Vec<Model> {
     vec![
         snapshot_model(),
         workspace_model(),
         analysis_model(),
         blob_model(),
+        impact_model(),
     ]
 }
 

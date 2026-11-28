@@ -148,7 +148,7 @@ fn initialize_reports_protocol_and_capabilities() {
 }
 
 #[test]
-fn tools_list_exposes_exactly_six_readonly_tools() {
+fn tools_list_exposes_exactly_seven_readonly_tools() {
     let responses = serve(&format!(
         "{}\n",
         request(1, "tools/list", serde_json::json!({}))
@@ -167,6 +167,7 @@ fn tools_list_exposes_exactly_six_readonly_tools() {
             "repoprism_analyze",
             "repoprism_remote",
             "repoprism_blob",
+            "repoprism_impact",
         ],
         "工具集变化必须是有意的：多一个工具就是多一处 Agent 能触发的只读面"
     );

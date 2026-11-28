@@ -1,7 +1,74 @@
 # RepoPrism 仓库棱镜
 
-> Read-only repo intelligence for humans and agents.
-> 只读仓库智能工具，为人类和 Agent 提供代码库的多视图洞察。
+> 100% local, read-only repo intelligence for humans and agents.
+> 一个 100% 本地、只读的仓库智能工具，在 AI Agent 动你的代码之前，把变更风险摆到它面前。
+
+```bash
+npx -y repoprism-mcp
+```
+
+一个命令启动 MCP Server，无需克隆、无需编译、无需 API Key，也不会把代码发送到任何地方。
+
+## 三分钟接入
+
+MCP 工具都要求传 `path`（仓库绝对路径）。下面配置只负责拉起进程，路径由 Agent 用当前项目根目录自动填入。
+
+### Claude Desktop
+
+配置文件路径：macOS `~/Library/Application Support/Claude/claude_desktop_config.json`；Windows `%APPDATA%\Claude\claude_desktop_config.json`。
+
+```json
+{
+  "mcpServers": {
+    "repoprism": {
+      "command": "npx",
+      "args": ["-y", "repoprism-mcp"]
+    }
+  }
+}
+```
+
+### Cursor
+
+`Settings → MCP → Add Server`，或直接写入 `~/.cursor/mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "repoprism": {
+      "command": "npx",
+      "args": ["-y", "repoprism-mcp"]
+    }
+  }
+}
+```
+
+### Claude Code
+
+项目根目录 `.mcp.json`，或 `claude mcp add repoprism -- npx -y repoprism-mcp`：
+
+```json
+{
+  "mcpServers": {
+    "repoprism": {
+      "command": "npx",
+      "args": ["-y", "repoprism-mcp"]
+    }
+  }
+}
+```
+
+> Windows 用户：`args` 是字符串数组，不要写额外转义引号；若系统没有 npx，请先安装 Node.js 18+。
+
+重启客户端后，`tools/list` 返回 7 个只读工具：`repoprism_inspect` / `repoprism_commits` / `repoprism_detail` / `repoprism_analyze` / `repoprism_remote` / `repoprism_blob` / `repoprism_impact`。
+
+## 能力边界（诚实声明）
+
+- ✅ **只读**：不 commit、不 push、不 merge，不修改被观察仓库的 `.git`，不执行仓库内脚本或 hook。
+- ✅ `repoprism_analyze` 是**本地启发式规则**（按文件名、变更类型、行数命中），纯本地、不联网、不调模型。
+- ✅ `repoprism_impact` 基于**历史共变**（过去常被同一提交一起改的文件）给出可能影响邻居，100% 本地只读；它**不是语义依赖图**，不回答调用链/类型引用/接口依赖。
+- ❌ 不做依赖图/调用图分析，**不能**判定"是否遗漏依赖"。
+- ⚠️ 它把风险**提示**给 Agent，不会**阻断** Agent 的写操作；是否采纳由 Agent 与人决定。
 
 ## 是什么
 
@@ -14,7 +81,7 @@ RepoPrism 把同一份代码仓库，折射成多种视图：
 - ⚠️ **风险标记**：10 条纯本地启发式规则 + 摘要条 ✅
 - 🔍 **Diff**：统一 / 并排视图，含 Git 原始行号 ✅
 - 🔗 **一键跳转**：GitDiagram / GitIngest / DeepWiki / GitHub.dev ✅
-- 🤖 **Agent 协同**：CLI ✅ / Skill ✅ / MCP Server（6 个只读工具）✅
+- 🤖 **Agent 协同**：CLI ✅ / Skill ✅ / MCP Server（7 个只读工具）✅
 - 🧠 **本地 AI 摘要**：Ollama，仅回环地址，默认关闭 ✅
 - 🖼️ **blob 只读预览**：图片对比与预览（PNG / JPEG / GIF / WebP / BMP / SVG，
   修改看「旧 vs 新」并排）、字节预览（前 512 字节十六进制转储）、按版本看文本 ✅
@@ -80,7 +147,7 @@ pnpm tauri dev
 MCP Server 见 [`crates/repo-prism-mcp/README.md`](crates/repo-prism-mcp/README.md)，
 Agent 使用说明见 [`skill/SKILL.md`](skill/SKILL.md)。
 
-MCP 暴露 6 个只读工具：
+MCP 暴露 7 个只读工具：
 
 | 工具 | 说明 |
 |------|------|
@@ -90,6 +157,7 @@ MCP 暴露 6 个只读工具：
 | `repoprism_analyze(path)` | 未提交改动的本地风险分析 |
 | `repoprism_remote(path)` | `origin` 的 host / owner / repo（无 remote 返回 `null`） |
 | `repoprism_blob(path, file, rev?, size_only?)` | 某个版本下单个文件的内容预览（`size_only` 只报大小、不读内容） |
+| `repoprism_impact(path, files?, window?, top?)` | 基于历史共变的可能影响面（**非**语义依赖图；`files` 为空时用当前未提交改动） |
 
 ## 本地 AI（可选）
 
@@ -133,8 +201,11 @@ pnpm release:dry
 （`repoprism-*` / `repoprism-mcp-*`），**全部是 draft release**，需人工确认后发布。
 当前**不做代码签名**（macOS 未公证、Windows 未签名），安装时会有系统警告 —— 这是已知情况。
 
-当前版本 **0.3.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
+当前版本 **0.5.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
 版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+npm 安装入口 `repoprism-mcp` 由 [`.github/workflows/npm-publish.yml`](.github/workflows/npm-publish.yml)
+在人工确认 draft release 后手动发布：先发 4 个平台包，再发主包。
 
 ## 文档地图
 

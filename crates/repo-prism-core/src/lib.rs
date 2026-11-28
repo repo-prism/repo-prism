@@ -5,6 +5,7 @@
 
 pub mod analysis;
 pub mod git;
+pub mod impact;
 pub mod model;
 pub mod sessions;
 pub mod summarizer;
@@ -16,6 +17,10 @@ pub use analysis::{
     Summarizer,
 };
 pub use git::{Git, MAX_PREVIEW_BYTES};
+pub use impact::{
+    ImpactQuery, ImpactReport, Neighbor, DEFAULT_TOP, DEFAULT_WINDOW, MAX_PATHS, MAX_SAMPLE_SHAS,
+    MAX_TOP, MAX_WINDOW,
+};
 pub use model::*;
 pub use sessions::{RepoSet, DEFAULT_CAP};
 pub use summarizer::{

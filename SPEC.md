@@ -196,9 +196,10 @@ repoprism open . --view changes  # [待实现] 打开桌面应用并定位到指
 `[已实现]` Claude Desktop / Cursor 通过 MCP 协议读取仓库状态。
 
 - stdio 传输，JSON-RPC 2.0，newline-delimited
-- 六个只读工具：
+- 七个只读工具：
   `repoprism_inspect` / `repoprism_commits` / `repoprism_detail` /
-  `repoprism_analyze` / `repoprism_remote` / `repoprism_blob`
+  `repoprism_analyze` / `repoprism_remote` / `repoprism_blob` / `repoprism_impact`
+- `repoprism_impact` 见 US-11，是**历史共变**估计，不是语义依赖图
 - `repoprism_blob` 是其中唯一会读**文件内容**的，因此它保留与桌面端、
   CLI 同一套「先量后读」契约：`size_only` 为真时只报大小（1 次子进程），
   一个字节都不读
@@ -295,6 +296,23 @@ repoprism open . --view changes  # [待实现] 打开桌面应用并定位到指
 >   （`merge`，而且是巧合——它恰好也在 Git 的写动词表里）；
 >   `comment` / `review --approve` / `close` / `edit` / `release create` /
 >   `repo delete` 全部放行。
+
+### US-11：影响面估计（历史共变）（P1）
+
+`[已实现]` MCP 工具 `repoprism_impact` 从**本地 Git 历史**估计改动一组文件的可能影响面。
+
+- 方法：取最近 `window`（默认 200，上限 500）个提交的 `--name-only` 清单，
+  在纯函数里按「提交是否触及查询路径」筛选，统计其余文件的**共变次数**
+  （过去常被同一提交一起改的文件），采样最多 3 个提交 sha，按次数降序取前 `top`。
+- 入参 `files` 为空时，退化为用当前未提交改动（conflicts / staged / unstaged）作查询路径，
+  便于 slash command 零参数调用。
+- **只读**：一次 `git log --all --name-only -z -n<window>`；`log` 在白名单内，
+  无 pathspec（实测 pathspec 会让 `--name-only` 只回显匹配路径、丢失共变信息），
+  调用前后 HEAD 与 `.git` 不变（集成测试断言）。
+- **能力边界（必须随工具描述一起呈现）**：这是 `temporal-co-change`（历史共变），
+  **不是语义依赖图**。它不回答调用链 / 类型引用 / 接口依赖，也**不检测遗漏依赖**；
+  它把"可能影响"提示给 Agent，不阻断任何写操作。
+- 线格式由 `contracts/impact.json` 约束（`wire_contract` 闸门生成并逐字节比对）。
 
 ---
 

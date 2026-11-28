@@ -1,8 +1,31 @@
 # Changelog
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 与 [SemVer](https://semver.org/)。
-版本号在三处声明（`package.json` / workspace `Cargo.toml` / `src-tauri/tauri.conf.json`），
-由 `pnpm release:dry` 校验一致性。
+版本号在八处声明（`package.json` / workspace `Cargo.toml` / `src-tauri/tauri.conf.json` /
+`npm/launcher/package.json` / 4 个 `@repoprism/mcp-*` 平台包），
+由 `pnpm release:dry`（内部调用 `scripts/check-versions.mjs`）校验一致性。
+
+## [0.5.0] - 2026-11-28
+
+### Added
+
+- **npm 一键安装入口**：`npx -y repoprism-mcp` —— 新增主包 `repoprism-mcp` 与 4 个
+  `@repoprism/mcp-<平台>` 平台包（`optionalDependencies` 按 os/cpu 自动选择，
+  无 postinstall、不下载、不联网）。发布由 `npm-publish.yml` 手动触发，与 draft release 解耦。
+- **第 7 个只读工具 `repoprism_impact`**：基于**历史共变**估计改动的影响面 ——
+  取最近 `window`（默认 200）个提交的 `--name-only`，统计与查询路径同现过的文件。
+  100% 本地只读；明确声明**不是语义依赖图**，不回答调用链/接口依赖、不检测遗漏依赖。
+  线格式由新契约 `contracts/impact.json` 约束。
+- **Claude Code 插件 + 自建 marketplace**：`repo-prism-plugin/` 提供
+  `/repo-prism:check-blast-radius` 与 `/repo-prism:review-readonly` 两条只读命令；
+  `.claude-plugin/marketplace.json` 支持 `claude plugin marketplace add` 免费安装。
+- **MIT LICENSE 文件**：仓库根目录补齐，与 Cargo.toml / npm 包声明对齐。
+- 版本闸门从三处扩到**八处**，并验证篡改任一处即失败。
+
+### Changed
+
+- README 顶部改为可复制的三客户端 MCP 配置；新增能力边界诚实声明。
+- SPEC 新增 US-11（影响面估计），US-6 工具清单更新为 7 个。
 
 ## [Unreleased]
 

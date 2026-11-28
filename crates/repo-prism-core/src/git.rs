@@ -489,7 +489,7 @@ impl Git {
     /// 与 [`Self::run`] 的差别只有结果类型：blob 内容不保证是 UTF-8，
     /// 用 `String::from_utf8` 把一个 PNG 变成错误是荒谬的。
     /// spawn 计数同样在这里累加。
-    fn run_bytes(&self, args: &[&str]) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn run_bytes(&self, args: &[&str]) -> Result<Option<Vec<u8>>> {
         let out = Command::new("git")
             .arg("-C")
             .arg(&self.repo)
