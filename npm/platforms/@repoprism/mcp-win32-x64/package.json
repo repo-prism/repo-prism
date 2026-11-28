@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/repo-prism/repo-prism.git"
+    "url": "git+https://github.com/repo-prism/repo-prism.git"
   },
   "os": [
     "win32"

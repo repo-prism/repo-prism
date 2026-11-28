@@ -33,19 +33,41 @@
 
 ### 步骤 2 · npm 确权与凭据（AI 无法代做：需要你的账号）
 
+> ⚠️ **2026-11-28 实测踩坑**：旧手册写的「选 Automation 类型」已过时。npm 现在只发 granular token；
+> 若创建时**没勾 Bypass 2FA**，CI 第一次 `npm publish` 就会报 `EOTP`（要求一次性口令），而 CI 无法交互输入 OTP。
+> 下面的步骤 3 是已验证的正确配置。
+
 1. 注册 / 登录 npm 账号：<https://www.npmjs.com/signup>
 2. 创建免费组织 scope `@repoprism`（npm → Organizations → Create），或直接用个人账号发布无 scope 主包 `repoprism-mcp`，平台包用 `@repoprism/*` 则需组织。
-3. 生成 **Automation Token**：npm → Access Tokens → Generate New Token → 选 **Automation**（可 publish），复制保存。
+3. 生成 **granular access token**（关键：务必勾 Bypass 2FA）：
+   npm → 头像 → Access Tokens → **Generate New Token** → **Granular Access Token**，按下面填：
+
+   | 字段 | 取值 |
+   |------|------|
+   | Token name | `repo-prism-ci` |
+   | **Bypass two-factor authentication** | ✅ **必须勾选**（否则 publish 报 EOTP） |
+   | Packages and scopes → Permissions | `Read and write (publish and stage)` |
+   | Select packages / scopes | 选中 `repoprism-mcp` 与 `@repoprism`（或 All Packages） |
+   | Expiration | 自定义，例如 90 天（到期需轮换） |
+
+   复制生成的 token（页面只显示一次）。
+
+   > 备选（更安全、免长期 token）：**Trusted Publishing (OIDC)**。在 npmjs.com 各包 Settings → Trusted Publisher
+   > 绑定 GitHub 组织 `repo-prism` / 仓库 `repo-prism` / 工作流 `npm-publish.yml`；工作流已声明 `id-token: write`，
+   > 但需注意 npm CLI ≥ 11.5.1、Node ≥ 22.14，且**新包尚未发布时无法先在网页建 Trusted Publisher**——
+   > 因此首发仍走 token 路径，发布成功后可再迁移到 OIDC 并轮换掉 token。
+
 4. 写入 GitHub 仓库 Secret：仓库 → Settings → Secrets and variables → Actions → New repository secret：
    - Name：`NPM_TOKEN`
    - Value：上一步的 token
 5.（可选）创建 Environment `npm-release` 并配 required reviewers，给发布再加一道人工闸门。
 
-验证：
+验证（**无需本地 npm 登录**：发布全程在 GitHub Actions 内完成，用上面写入的 Secret 认证；本地只做只读查询）：
 ```bash
-npm whoami    # 应显示你的账号
-npm view repoprism-mcp version   # 应 404（尚未发布）
+npm view repoprism-mcp version   # 应 404（尚未发布）；只读命令，无需登录
 ```
+
+本地 `npm login` 与否**不影响发布**——本流程从不在本机执行 `npm publish`。只有当你绕过 CI、手动本地发布时才需要本地凭据。工作流已加预检步骤：若 Secret 为空/失效会早失败并给出提示。
 
 ### 步骤 3 · 打 tag 触发 release
 
@@ -76,6 +98,29 @@ npx -y repoprism-mcp <<'EOF'
 EOF
 # 应列出 7 个工具
 ```
+
+#### 排障：publish 报 `EOTP` / `requires a one-time password`
+
+**现象**：预检通过但「Publish 4 platform packages」失败，日志末尾：
+```
+npm error code EOTP
+npm error This operation requires a one-time password from your authenticator.
+```
+**根因**：`NPM_TOKEN` 是没勾 `Bypass two-factor authentication` 的 token（npm 2026 新规下，
+账号级 2FA 会拦截 publish）。CI 是非交互环境，无法输入 OTP。
+
+**修复**（无需改代码）：
+1. npmjs.com → 头像 → Access Tokens → 撤销旧 token
+2. 重新 Generate New Token → Granular → **勾选 Bypass two-factor authentication**，
+   权限 `Read and write (publish and stage)`，scope 覆盖 `repoprism-mcp` 与 `@repoprism`
+3. 更新仓库 Secret `NPM_TOKEN` 为这个新 token
+4. Actions 页重新 Run workflow（填同样 version 与 run_id）
+
+**安全性**：EOTP 失败发生在第一个包，后续包与主包被 skip；npm publish 不可覆盖但同名版本
+未成功发布时 registry 仍是 404，可直接重跑，无需 deprecate 或改版本号。
+若某包已部分成功，重跑会因版本已存在报 `E403`，那种情况才需要把 version 递增（如 0.5.1）。
+
+**长期方案**：首发成功后迁移到 Trusted Publishing (OIDC)，彻底免 token（见步骤 2 备选）。
 
 发错版本用 `npm deprecate repoprism-mcp@0.5.0 "use 0.5.1"`，**不要 unpublish**。
 

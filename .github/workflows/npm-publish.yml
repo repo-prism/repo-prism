@@ -6,7 +6,11 @@ name: Publish npm packages
 # npm 一旦 publish 立即对所有人生效、不可覆盖，所以必须保留这道手动闸门。
 #
 # 前置条件：
-#   1. 仓库 Secrets 中有 NPM_TOKEN（npm automation token，具 publish 权限）
+#   1. 仓库 Secrets 中有 NPM_TOKEN —— 必须是 granular access token 且同时满足：
+#      - 创建时勾选 "Bypass two-factor authentication"（否则 publish 触发 EOTP，CI 无法交互输入 OTP）
+#      - Packages and scopes 权限为 "Read and write (publish and stage)"，覆盖 repoprism-mcp 与 @repoprism/*
+#      注：npm 已不再提供旧版 "Automation Token" 分类；未勾 bypass 2FA 的 token 会在 publish 时报错 EOTP。
+#      更安全的替代方案：npm Trusted Publishing (OIDC)，见 docs/landing-runbook.md。
 #   2. 对应 tag 的 release.yml 已跑完，4 个 mcp-* artifact 仍在其保留期内
 #   3. 输入版本与 package.json / 各平台包版本一致（用 check-versions 校验）
 
@@ -25,6 +29,7 @@ on:
 permissions:
   actions: read
   contents: read
+  id-token: write   # 为 npm Trusted Publishing (OIDC) 预留；token 路径下无副作用
 
 jobs:
   publish:
@@ -41,6 +46,26 @@ jobs:
 
       - name: Verify all eight version declarations match the input
         run: node scripts/check-versions.mjs --expect "${{ inputs.version }}"
+
+      # 早失败：先确认 Secret 存在、token 有效且指向正确的账号，并给出可操作的错误。
+      # 只做只读 whoami，不发布；能挡住「Secret 没配 / token 过期 / 填错账号」三类错误。
+      # 注意：whoami 无法检测 2FA-bypass 是否勾选（那要 publish 才知道），publish 步骤另有 EOTP 专项提示。
+      - name: Preflight — verify NPM_TOKEN identity
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::仓库 Secret NPM_TOKEN 为空或未配置。请在 Settings → Secrets and variables → Actions 新建该 Secret。"
+            exit 1
+          fi
+          if ! who=$(npm whoami --registry=https://registry.npmjs.org 2>&1); then
+            echo "::error::NPM_TOKEN 无效或已过期（npm whoami 失败）。请重新生成 granular token 并更新 Secret。"
+            echo "::error::原始输出：$who"
+            exit 1
+          fi
+          echo "npm identity: $who"
+          echo "::notice::Token 身份校验通过。若后续 publish 报 EOTP，说明该 token 未勾选 Bypass 2FA——见工作流注释与排障手册。"
 
       # 解析要取哪个 run 的 artifact：显式 run_id 优先，否则取最近一次成功的 Release。
       - name: Resolve source run id
@@ -99,11 +124,22 @@ jobs:
             pj = dst.parent / "package.json"
             d = json.loads(pj.read_text())
             d["version"] = ver
+            # npm publish 会把 repository.url 自动规范成 git+https:// 并告警；这里先写好，保持日志干净。
+            repo = d.get("repository")
+            if isinstance(repo, dict) and isinstance(repo.get("url"), str):
+                u = repo["url"]
+                if u.startswith("https://") and u.endswith(".git"):
+                    repo["url"] = "git+" + u
             pj.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
             print(f"assembled {key} <- {bins[0]} ({target.stat().st_size} bytes)")
           # 主包版本同步
           lj = pathlib.Path("npm/launcher/package.json")
           d = json.loads(lj.read_text()); d["version"] = ver
+          repo = d.get("repository")
+          if isinstance(repo, dict) and isinstance(repo.get("url"), str):
+              u = repo["url"]
+              if u.startswith("https://") and u.endswith(".git"):
+                  repo["url"] = "git+" + u
           lj.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
           for dep in d["optionalDependencies"]:
               d["optionalDependencies"][dep] = ver
@@ -131,13 +167,32 @@ jobs:
           set -euo pipefail
           for p in linux-x64 darwin-x64 darwin-arm64 win32-x64; do
             echo "publishing @repoprism/mcp-$p"
-            npm publish --access public "npm/platforms/@repoprism/mcp-$p"
+            if ! out=$(npm publish --access public "npm/platforms/@repoprism/mcp-$p" 2>&1); then
+              echo "$out"
+              if echo "$out" | grep -q 'EOTP'; then
+                echo "::error::npm publish 被 2FA OTP 拦截（EOTP）——CI 无法交互输入 OTP。"
+                echo "::error::修复：npmjs.com → Access Tokens 重新生成 granular token，勾选 'Bypass two-factor authentication'，"
+                echo "::error::权限选 'Read and write (publish and stage)' 并覆盖 repoprism-mcp 与 @repoprism/* scope，更新 Secret NPM_TOKEN 后重跑。"
+                echo "::error::或改用 npm Trusted Publishing (OIDC)，见 docs/landing-runbook.md。"
+              fi
+              exit 1
+            fi
+            echo "$out"
           done
 
       - name: Publish launcher (main package)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public npm/launcher
+        run: |
+          set -euo pipefail
+          if ! out=$(npm publish --access public npm/launcher 2>&1); then
+            echo "$out"
+            if echo "$out" | grep -q 'EOTP'; then
+              echo "::error::主包发布被 2FA OTP 拦截（EOTP）。修复方式同上一步与排障手册。"
+            fi
+            exit 1
+          fi
+          echo "$out"
 
       - name: Verify published package resolves
         run: |
