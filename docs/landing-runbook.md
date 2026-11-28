@@ -116,9 +116,26 @@ npm error This operation requires a one-time password from your authenticator.
 3. 更新仓库 Secret `NPM_TOKEN` 为这个新 token
 4. Actions 页重新 Run workflow（填同样 version 与 run_id）
 
-**安全性**：EOTP 失败发生在第一个包，后续包与主包被 skip；npm publish 不可覆盖但同名版本
-未成功发布时 registry 仍是 404，可直接重跑，无需 deprecate 或改版本号。
-若某包已部分成功，重跑会因版本已存在报 `E403`，那种情况才需要把 version 递增（如 0.5.1）。
+**安全性**：工作流已做**幂等发布**——每个包先 `npm view <pkg>@<version>` 探测，已存在则 `SKIP`，
+不存在才 `publish`。所以无论上次失败在哪个包、留下多少"部分成功"，都能原版本直接重跑，
+不会报 `E403 (cannot publish over previously published version)`，也**不需要递增版本号或 deprecate**。
+
+#### 排障 2：主包报 `git ls-remote ssh://git@github.com/npm/launcher.git` / `Permission denied (publickey)`（2026-11-28 第二次实测）
+
+**现象**：预检、4 个平台包都成功（`+ @repoprism/mcp-*@0.5.0`），只有主包 step 失败：
+```
+npm error code 128
+npm error command git --no-replace-objects ls-remote ssh://git@github.com/npm/launcher.git
+npm error git@github.com: Permission denied (publickey).
+```
+**根因**：publish 参数写成裸的 `npm/launcher`，npm 把它当成 GitHub 仓库缩写 `user/repo`
+（→ `github.com/npm/launcher`），而不是本地目录路径。平台包路径有 4 段（不符合 shorthand）所以没触发。
+
+**修复（已合入工作流）**：主包改为 `cd npm/launcher && npm publish`，用目录上下文避开 shorthand 解析。
+注意：这个坑只在主包（路径恰好两段）出现，且和 token / 2FA 无关——token 此时已验证有效。
+
+**当前 registry 状态**：4 个平台包 `@repoprism/mcp-*` 的 `0.5.0` 已发布成功；只有主包 `repoprism-mcp` 未发布。
+带修复重跑会 SKIP 平台包、只发主包。
 
 **长期方案**：首发成功后迁移到 Trusted Publishing (OIDC)，彻底免 token（见步骤 2 备选）。
 
