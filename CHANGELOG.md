@@ -1,9 +1,8 @@
 # Changelog
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 与 [SemVer](https://semver.org/)。
-版本号在八处声明（`package.json` / workspace `Cargo.toml` / `src-tauri/tauri.conf.json` /
-`npm/launcher/package.json` / 4 个 `@repoprism/mcp-*` 平台包），
-由 `pnpm release:dry`（内部调用 `scripts/check-versions.mjs`）校验一致性。
+版本与关键参数的**唯一真源是 `project.config.json`**；`pnpm sync:version` 回写全部 manifest，
+`pnpm release:dry`（内部调用 `scripts/check-versions.mjs`）校验所有声明与 workflow 参数对齐真源。
 
 ## [0.6.0] - 2026-11-28
 
@@ -14,6 +13,8 @@
 ### Added
 
 - **macOS 10.15 支持**：Intel 二进制（CLI + MCP）显式锁定 `MACOSX_DEPLOYMENT_TARGET=10.15`；新增 `scripts/check-macos-minos.sh` 在发布 CI 用 `vtool` 校验 Mach-O minos ≤ 10.15，防止 SDK 升级悄悄抬高最低版本。README 新增「系统要求」表。
+- **macOS Intel 桌面安装包**：`desktop` job 新增 `x86_64-apple-darwin` 腿，用 `--target` 交叉编译产出 `_x64.dmg`（此前只有 `_aarch64.dmg`，10.15 的 Intel 机器无桌面包可装）；该腿同样锁 `MACOSX_DEPLOYMENT_TARGET=10.15`，`tauri.conf.json` 写入 `bundle.macOS.minimumSystemVersion=10.15`。
+- **单一配置真源**：新增 `project.config.json` 作为版本/工具链/平台矩阵/工具数/macOS 最低版本的唯一真源；`scripts/sync-version.mjs`（`pnpm sync:version`）一键回写 13 处版本声明 + Cargo.lock；`scripts/check-versions.mjs` 从「八处互相一致」升级为「全部对齐真源 + workflow 配置漂移校验」，并挂进 ci.yml 早失败。
 
 ## [0.5.0] - 2026-11-28
 

@@ -7,45 +7,38 @@
 | 事项 | 状态 |
 |------|------|
 | CI 在待发布的提交上全绿（`main`） | 必须 |
-| 八处版本号一致 | `pnpm release:dry` 校验 |
+| 各 manifest 对齐单一真源 | `pnpm release:dry` 校验 |
 | 管理员有仓库 `contents: write` 权限 | 打 tag 需要 |
 
-## 1. 版本 bump
+## 1. 版本 bump（单一真源）
 
-版本号在本项目里有**八处**独立声明，必须同步改：
-
-| 文件 | 字段 |
-|------|------|
-| `package.json` | `version` |
-| `Cargo.toml` | `[workspace.package] version` |
-| `src-tauri/tauri.conf.json` | `version` |
-| `npm/launcher/package.json` | `version` + `optionalDependencies` 的 4 个版本 |
-| `npm/platforms/@repoprism/mcp-linux-x64/package.json` | `version` |
-| `npm/platforms/@repoprism/mcp-darwin-x64/package.json` | `version` |
-| `npm/platforms/@repoprism/mcp-darwin-arm64/package.json` | `version` |
-| `npm/platforms/@repoprism/mcp-win32-x64/package.json` | `version` |
-
-各 crate 自己的 `Cargo.toml` 写的是 `version.workspace = true`，自动继承，**不要**改成硬编码。
-`npm-publish.yml` 组装时也会按输入版本覆盖 npm 包版本并再次校验。
-
-改完先校验一遍：
+项目元数据有**唯一真源** `project.config.json`：`version`、工具链版本（Node/pnpm）、
+平台矩阵（4 个平台的 target / npm 包名 / 二进制名）、MCP 工具数、macOS 最低版本都在里面。
+版本号**只改这一处**，其余全是生成物或校验对象。
 
 ```bash
+# 1) 编辑 project.config.json 的 version（例如 0.6.0 -> 0.7.0）
+# 2) 一条命令回写全部 manifest（13 处版本声明 + Cargo.lock 4 成员）
+pnpm sync:version
+# 3) 校验对齐 + tag 一致性
 pnpm release:dry
-# 期望输出：next version: <当前版本号>
 ```
 
-`scripts/check-versions.mjs` 一共查五件事，任何一条不过就以退出码 1 失败并逐条列出原因：
+`pnpm sync:version` 会回写：`package.json`、`Cargo.toml [workspace.package]`、
+`tauri.conf.json`、`npm/launcher/package.json`（自身 + 4 条 optionalDependencies）、
+4 个平台包 `package.json`、`Cargo.lock` 4 个成员。各 crate 自己的 `Cargo.toml` 用
+`version.workspace = true` 继承，**不要**改成硬编码。这些字段由同步器独占写入，手工改会被校验拦下。
+
+`scripts/check-versions.mjs` 校验三类东西，任一不过就退出码 1 并逐条列出：
 
 | # | 检查 | 为什么 |
 |---|------|--------|
-| 1 | 上述八处版本号一致 | 八处都能被单独改 |
-| 2 | 每个 workspace 成员是**继承**版本而非硬编码 | v0.2.0 出过：`src-tauri/Cargo.toml` 硬编码 `0.1.0`，只有它没跟着走（P-06） |
-| 3 | **`Cargo.lock` 里各成员版本与当前版本号一致** | 漏提交锁文件时 CI 会顺手改掉它（CI 不带 `--locked`）而**显示绿**，只有 `release.yml` 的 `--locked` 构建会炸 —— 即打 tag 那一刻（P-06） |
-| 4 | `--expect` / `--expect-ref` 指定的版本号相符 | tag 与版本号对不上是最常见的发版事故 |
-| 5 | 成员清单来自根 `Cargo.toml` 的 `[workspace] members` | 不再依赖目录结构假设 |
+| 1 | 13 处版本声明全部**等于真源** | 过去八处互相一致也能一起改错；改为对齐真源 |
+| 2 | workspace 成员继承版本 + `Cargo.lock` 成员版本对齐 | 漏提交锁文件时 `--locked` 构建在打 tag 那一刻炸（v0.2.0 教训） |
+| 3 | **配置漂移**：workflow 里的 Node/pnpm 版本、4 平台矩阵、工具数、macOS 10.15、桌面 Intel target 都对齐真源 | 这些过去散在 3 个 workflow + launcher，改一处漏三处；现在是早失败 |
 
-改了版本号但**忘了 `Cargo.lock`** 时，第 3 条会拦住你 —— 这是 v0.2.0 的真实教训。
+`--expect` / `--expect-ref`（release verify 用）额外要求真源版本等于 tag。
+这套校验同时挂在 `ci.yml`（`release:dry`，PR 阶段早失败）与 `release.yml` 的 verify job。
 
 ## 2. 更新 CHANGELOG
 
@@ -95,12 +88,16 @@ git push origin v0.3.0
 创建，两个 job 同时抢建同一个 release 会撞 422。这两个 job 之间可以并列 ——
 它们只是往已存在的 release 追加文件，上传互不冲突。
 
-产物共 **11 个文件**：3 桌面安装包 + 4 CLI + 4 MCP。
+产物共 **12 个文件**：4 桌面安装包（Linux AppImage/DEB/RPM + Windows NSIS/MSI + **macOS Intel `_x64.dmg` 与 Apple Silicon `_aarch64.dmg`** 两个）+ 4 CLI + 4 MCP。
+（macOS 两条腿由 `desktop` job 的 `include` 矩阵分别以 `--target` 交叉编译产出。）
 
 ### macOS 最低版本（10.15 支持）
 
 Intel 切片（`x86_64-apple-darwin` 的 CLI 与 MCP 二进制）在 `cli` / `mcp-binaries` 两个 job 的
 编译步骤显式设置 `MACOSX_DEPLOYMENT_TARGET=10.15`，把 Mach-O 的最低系统版本锁在 **macOS 10.15 Catalina**。
+**桌面包**同样覆盖：`desktop` job 单独有一条 `x86_64-apple-darwin` 腿编译 Intel dmg（`_x64.dmg`），
+编译前注入同样的 `MACOSX_DEPLOYMENT_TARGET=10.15`，并在 `tauri.conf.json` 的
+`bundle.macOS.minimumSystemVersion` 写入 10.15（落到 Info.plist 的 `LSMinimumSystemVersion`）。
 背景与依据：
 
 - Rust 对 `x86_64-apple-darwin` 的默认部署目标是 10.12，对 `aarch64-apple-darwin` 是 11.0；
@@ -161,6 +158,7 @@ draft release 人工验收通过后，再到 Actions 页手动触发 `npm-publis
 
 | 版本 | 日期 | tag | 内容 |
 |------|------|-----|------|
+| 0.6.0 | 2026-11-28 | `v0.6.0` | `PR #5` npm 发布验证假失败修复（version 端点探测）；`PR #6/#8/#9` macOS 10.15 支持（CLI/MCP/桌面 Intel 二进制锁定 + minos CI 校验 + Windows shell 修复）；`PR #7` 版本统一升 0.6.0；本次引入 `project.config.json` 单一真源 + 同步/校验脚本 + **macOS Intel 桌面 dmg（`_x64`）**。 |
 | 0.4.0 | 2026-10-10 | `v0.4.0` | `TASK-019` + `P-11`：多仓库工作区（会话表 + 切换条 + MCP 长驻复用）、blob 只读预览接进 CLI 与 MCP（CLI `blob` 子命令 / MCP 第 6 个工具）。同批产出 `ADR/003`（PR/MR 视图的出网边界，**提案**待批准），并裁决 `repoprism open --view` 延后。tag 打在 `bdc680e`；release run **38029950934**，**Status Success，8m 32s**，**12 个 job 腿全部 success**（verify 含「Version must match the tag」与「Read-only guard」/ desktop 3-of-3 / cli 4-of-4 / mcp-binaries 4-of-4），全部 `--locked` 构建通过 ⇒ `Cargo.lock` 与版本号同步 |
 | 0.3.0 | 2026-10-10 | `v0.3.0` | `TASK-018` + `P-07` / `P-08` / `P-09` / `P-10`：引用缓存、本地模型出网边界的真实覆盖、worktree / stash / 进行中状态、**blob 只读预览**（图片对比 / 字节预览 / 按版本看文本）。**SPEC 优先级表里不再有未实现的 P0**。tag 打在 `cfc20a9`；release run **38017284575**，**Status Success，8m 51s**，**12 个 job 腿全部 success**（verify 10s / desktop 3-of-3 / cli 4-of-4 / mcp-binaries 4-of-4），全部 `--locked` 构建通过 ⇒ `Cargo.lock` 与版本号同步 |
 | 0.2.0 | 2026-10-09 | `v0.2.0` | 首次实际发布：`004` + `005` 批次（变更分析、外部集成、发布硬化、本地 AI 摘要层、MCP 扩展、虚拟滚动）。`release.yml` 首跑 **Status Success**（9m 2s，12 个 job 腿全部完成） |
