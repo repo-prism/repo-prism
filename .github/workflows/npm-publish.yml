@@ -160,13 +160,22 @@ jobs:
 
       # 发布顺序：平台包先、主包后。主包的 optionalDependencies 指向已存在的版本，
       # 避免用户装到「主包有了、平台包还没发」的半安装状态。
+      # 幂等发布：若上一轮部分成功（如平台包已发出、主包失败），重跑时已存在的版本必须跳过，
+      # 否则 npm publish 报 E403 "cannot publish over previously published version"。
+      # 用 npm view 探测版本是否已存在；这是只读操作，失败即视为"未发布"继续发布。
       - name: Publish 4 platform packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           for p in linux-x64 darwin-x64 darwin-arm64 win32-x64; do
-            echo "publishing @repoprism/mcp-$p"
+            pkg="@repoprism/mcp-$p"
+            if npm view "$pkg@$VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+              echo "SKIP $pkg@$VERSION (already published)"
+              continue
+            fi
+            echo "publishing $pkg"
             if ! out=$(npm publish --access public "npm/platforms/@repoprism/mcp-$p" 2>&1); then
               echo "$out"
               if echo "$out" | grep -q 'EOTP'; then
@@ -180,15 +189,27 @@ jobs:
             echo "$out"
           done
 
+      # 关键坑：参数写成 `npm/launcher`（无 ./）会被 npm 当成 GitHub 仓库缩写 `user/repo`，
+      # 去 `git ls-remote ssh://git@github.com/npm/launcher.git` 而失败（实测 code 128 / Permission denied）。
+      # 必须先 cd 进包目录再 publish，用相对路径的目录上下文，避免任何 shorthand 解析。
       - name: Publish launcher (main package)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if ! out=$(npm publish --access public npm/launcher 2>&1); then
+          if npm view "repoprism-mcp@$VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "SKIP repoprism-mcp@$VERSION (already published)"
+            exit 0
+          fi
+          echo "publishing repoprism-mcp (from ./npm/launcher)"
+          if ! out=$(cd npm/launcher && npm publish --access public 2>&1); then
             echo "$out"
             if echo "$out" | grep -q 'EOTP'; then
               echo "::error::主包发布被 2FA OTP 拦截（EOTP）。修复方式同上一步与排障手册。"
+            fi
+            if echo "$out" | grep -q 'ls-remote'; then
+              echo "::error::路径被 npm 误判为 GitHub 仓库缩写。发布必须用 ./npm/launcher 或先 cd 进目录，不能传裸的 npm/launcher。"
             fi
             exit 1
           fi
