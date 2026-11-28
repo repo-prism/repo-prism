@@ -144,9 +144,16 @@ jobs:
       # --locked：发布产物必须与仓库里提交的 Cargo.lock 完全对应
       # MACOSX_DEPLOYMENT_TARGET 只在 Intel macOS 切片设置（matrix.min_env），
       # 其余平台为空串不影响构建。显式锁定避免 SDK 升级把最低版本悄悄抬高。
-      - run: cargo build --release --locked -p repo-prism-cli --target ${{ matrix.target }}
+      # 注意：绝不能写 MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_env || '' }}。
+      # arm64 条目没有 min_env，设成空串会让 rustc 报 "cannot parse integer from empty string"
+      # （它看到变量存在就解析，空串解析失败）。必须在 shell 内判断：仅非空时才 export。
+      - run: |
+          if [ -n "${MIN_ENV:-}" ]; then
+            export MACOSX_DEPLOYMENT_TARGET="$MIN_ENV"
+          fi
+          cargo build --release --locked -p repo-prism-cli --target ${{ matrix.target }}
         env:
-          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_env || '' }}
+          MIN_ENV: ${{ matrix.min_env }}
       - name: Verify macOS deployment target
         if: matrix.min_env != ''
         shell: bash
@@ -207,9 +214,14 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       # Intel macOS 切片锁部署目标到 10.15（见 cli job 同名步骤注释）。
-      - run: cargo build --release --locked -p repo-prism-mcp --target ${{ matrix.target }}
+      # 同 cli job：仅在 MIN_ENV 非空时 export，避免 arm64 空串解析失败。
+      - run: |
+          if [ -n "${MIN_ENV:-}" ]; then
+            export MACOSX_DEPLOYMENT_TARGET="$MIN_ENV"
+          fi
+          cargo build --release --locked -p repo-prism-mcp --target ${{ matrix.target }}
         env:
-          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_env || '' }}
+          MIN_ENV: ${{ matrix.min_env }}
       - name: Verify macOS deployment target
         if: matrix.min_env != ''
         shell: bash
