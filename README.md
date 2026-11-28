@@ -23,7 +23,9 @@ npx -y @repoprism/mcp
 因此 Intel 二进制可在 macOS 10.15+ 直接运行。发布 CI 用 `vtool` 校验 Mach-O 的 `LC_BUILD_VERSION minos ≤ 10.15`。
 
 桌面安装包（Tauri 2）提供 **Intel（`repoprism-app_*_x64.dmg`）** 与 **Apple Silicon（`_aarch64.dmg`）** 两个版本；
-Intel 包的最低系统版本由 `tauri.conf.json` 的 `minimumSystemVersion` 设为 10.15。当前未做代码签名与公证，安装时会有系统警告。
+Intel 包的最低系统版本由 `tauri.conf.json` 的 `minimumSystemVersion` 设为 10.15，前端 bundle 也已降级到
+Safari 13 可解析的语法（`vite.config.ts` 的 `build.target: "safari13"`）——两者缺一都会在 10.15 上黑屏。
+当前未做代码签名与公证，安装时会有系统警告。
 
 ## 三分钟接入
 

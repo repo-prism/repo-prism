@@ -9,6 +9,7 @@
 ### Fixed
 
 - **npm 发布验证假失败**：`npm view` 查完整 packument（CDN 传播数分钟），publish 后立即验证会误报 404 使 job 失败。新增 `scripts/npm-published.sh` 改查 version 元数据端点（即刻可读），幂等探测与最终验证全部改用它，验证加 12×10s 有界重试。
+- **桌面 App 在 macOS 10.15 黑屏**：`vite.config.ts` 未设 `build.target`，Vite 8 默认 `safari16.4`，产物残留 `?.`/`??` 等 ES2020 语法，10.15 的 WKWebView（Safari 13.0）解析失败、React 不挂载、深色背景空窗。显式设 `build.target: "safari13"` 降级语法；该值纳入 `project.config.json` 真源并由 `check-versions.mjs` 校验防回退。与 Mach-O `minos` 是两件独立的事（前者管界面渲染、后者管可执行文件加载）。
 
 ### Added
 

@@ -14,6 +14,10 @@
     "toolCount": 7,
     "minMacOSX64": "10.15"
   },
+  "desktop": {
+    "viteBuildTarget": "safari13",
+    "$comment": "前端 bundle 的语法降级目标。macOS 10.15 的 WKWebView ≈ Safari 13，无法解析 ES2020 的 ?. / ??；必须锁 safari13 否则桌面 App 启动即黑屏（React 不挂载）。见 ADR/ 与 docs/RELEASE.md。"
+  },
   "platforms": [
     { "key": "linux-x64", "rustTarget": "x86_64-unknown-linux-gnu", "npmPackage": "@repoprism/mcp-linux-x64", "bin": "repoprism-mcp", "asset": "repoprism-mcp-linux-x86_64" },
     { "key": "darwin-x64", "rustTarget": "x86_64-apple-darwin", "npmPackage": "@repoprism/mcp-darwin-x64", "bin": "repoprism-mcp", "asset": "repoprism-mcp-macos-x86_64", "minMacOS": "10.15" },

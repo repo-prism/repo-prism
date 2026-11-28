@@ -109,6 +109,23 @@ Intel 切片（`x86_64-apple-darwin` 的 CLI 与 MCP 二进制）在 `cli` / `mc
 - `npx` 入口的 Node 要求是 18/20——macOS 10.15 上可装的最高 Node 就是 20，Node 22+ 需 11.0+，
   这已在 README「系统要求」表说明。独立二进制不依赖 Node。
 
+#### 桌面 App 黑屏的真正原因：前端 JS 语法目标（易与上面的 Mach-O 混淆）
+
+Mach-O 的 `minos` 只决定**可执行文件能否被系统加载**；界面能否渲染是另一回事——由 WebView 解析前端
+bundle 的能力决定。这两者必须分别处理。
+
+`vite.config.ts` 若不设 `build.target`，Vite 8 默认 `baseline-widely-available`
+（= `['chrome111','edge111','firefox114','safari16.4']`），产物会保留 `?.` / `??` 等 ES2020 语法。
+macOS 10.15 自带的 WKWebView ≈ **Safari 13.0**（出厂 13.0，最高可升级到 14.1），
+其中 `?.` / `??` 直到 Safari 13.1 才支持——13.0 解析整个 bundle 直接 `SyntaxError`，
+React 从未挂载，深色背景（`#0b0f17`）下就是一个**纯黑空窗**。这就是"桌面 App 一片漆黑"的根因，
+与 Mach-O 部署目标无关。
+
+修复：`vite.config.ts` 显式设 `build.target: "safari13"`，让 Oxc 把现代语法降级。
+该值纳入 `project.config.json` 的 `desktop.viteBuildTarget` 单一真源，并由 `check-versions.mjs`
+校验防回退（若有人改回 `esnext`/高版本，PR 阶段即红）。验证方式：构建后用 acorn 以
+`ecmaVersion: 2019`（= Safari 13.0 语法能力）解析产物，必须通过。
+
 ## 5. 人工验收（必做）
 
 产物是 **draft**，不会自动发布。发布前请：

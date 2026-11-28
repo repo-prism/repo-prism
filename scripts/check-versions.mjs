@@ -179,6 +179,15 @@ function checkConfigDrift(config) {
   ]);
   rule("scripts/check-macos-minos.sh", "macOS 最低版本默认值", [minMacOS]);
 
+  // 桌面前端语法目标：必须锁在 10.15 的 WKWebView(Safari 13)能解析的级别。
+  // Vite 8 默认是 safari16.4，产物会残留 ?. / ?? 导致 10.15 上黑屏，这条规则防止回退。
+  if (config.desktop?.viteBuildTarget) {
+    const viteTarget = String(config.desktop.viteBuildTarget);
+    rule("vite.config.ts", "桌面前端 build.target", [
+      `target: "${viteTarget}"`,
+    ]);
+  }
+
   return problems;
 }
 
@@ -271,7 +280,8 @@ function main() {
   console.log(`ok: version ${truth} aligned across ${sources.length} declarations`);
   console.log(
     `ok: config drift clear (node ${config.toolchain.node}, pnpm ${config.toolchain.pnpm}, ` +
-      `${config.platforms.length} platforms, ${config.mcp.toolCount} tools, macOS ${config.mcp.minMacOSX64}+)`,
+      `${config.platforms.length} platforms, ${config.mcp.toolCount} tools, macOS ${config.mcp.minMacOSX64}+` +
+      (config.desktop?.viteBuildTarget ? `, vite target ${config.desktop.viteBuildTarget}` : "") + ")",
   );
 }
 
