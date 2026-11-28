@@ -8,6 +8,11 @@
 //! 1. 任何参数里出现 `--path-format=` 就按老版本的样子报错退出；
 //! 2. 否则按老版本的输出形状回三行，其中 `--git-common-dir` 是相对路径。
 
+// 整个用例依赖 `/bin/sh` + PATH 注入，在 Windows 上不成立。
+// 必须整文件剔除：只给测试函数加 #[cfg(unix)] 的话，下面的 import 与常量
+// 在 Windows 上仍在编译单元里，会被 clippy 的 -D warnings 判为未使用。
+#![cfg(unix)]
+
 use std::path::Path;
 use std::process::Command;
 
@@ -16,7 +21,6 @@ const REPO_ENV: &str = "REPO_PRISM_LEGACY_GIT_REPO";
 const EXPECT_ENV: &str = "REPO_PRISM_LEGACY_GIT_EXPECT";
 const TEST_NAME: &str = "opens_repo_when_git_has_no_path_format";
 
-#[cfg(unix)]
 #[test]
 fn opens_repo_when_git_has_no_path_format() {
     use std::os::unix::fs::PermissionsExt;

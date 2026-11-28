@@ -1451,10 +1451,15 @@ mod tests {
     use super::{
         blob_spec, bytes_to_text, cap_hex_bytes, cap_patch, cap_text_preview, classify_blob,
         hex_dump, looks_like_svg, parse_ahead_behind, parse_head_meta, parse_lfs_pointer,
-        parse_remote, parse_repo_layout, parse_stashes, parse_worktrees, read_number,
-        state_from_markers, HEX_PREVIEW_BYTES, MAX_DIFF_BYTES, MAX_PREVIEW_TEXT_BYTES,
+        parse_remote, parse_stashes, parse_worktrees, read_number, state_from_markers,
+        HEX_PREVIEW_BYTES, MAX_DIFF_BYTES, MAX_PREVIEW_TEXT_BYTES,
     };
     use crate::model::{BlobKind, ImageFormat, RepoState};
+    // 布局解析测试用的是 Unix 绝对路径，Windows 上那三个用例整体不编译，
+    // 导入也必须同步剔除，否则 Windows clippy 的 -D warnings 会报未使用。
+    #[cfg(unix)]
+    use super::parse_repo_layout;
+    #[cfg(unix)]
     use std::path::{Path, PathBuf};
 
     // 注意：本模块位于 core/src 下，会被 read-only guard 扫描。
