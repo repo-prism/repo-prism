@@ -30,18 +30,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # tag 必须与八处版本号对齐。这一步挡的是「tag 打了 v0.2.0、安装包里
-      # 还是 0.1.0」——这种事故只有用户装完才会发现。
+      # tag 必须与 project.config.json 真源对齐（校验器再核对所有 manifest 与
+      # workflow 参数）。挡的是「tag 打了 v0.2.0、安装包里还是 0.1.0」——
+      # 这种事故只有用户装完才会发现。
       #
       # workflow_dispatch 若从分支触发（ref 不是 tag），就没有可比对的 tag，
-      # 此时退化为只校验八处一致 —— 直接拿分支名去比会得到一句莫名其妙的
-      # 「版本号 0.1.0 与期望的 main 不一致」。
+      # 此时退化为只校验各 manifest 对齐真源 —— 直接拿分支名去比会得到一句
+      # 莫名其妙的「版本号 0.1.0 与期望的 main 不一致」。
       - name: Version must match the tag
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             node scripts/check-versions.mjs --expect-ref "${GITHUB_REF}"
           else
-            echo "非 tag 触发（${GITHUB_REF}），只校验八处版本号一致"
+            echo "非 tag 触发（${GITHUB_REF}），只校验各 manifest 对齐真源"
             node scripts/check-versions.mjs
           fi
       # 发版这一刻再确认一次「只读宪法」没被破坏。Rust / 前端的门禁由 ci.yml
@@ -58,7 +59,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          # 每条腿都显式给 target：dtolnay/rust-toolchain 的 targets 不接受空串，
+          # 别重蹈 cli/mcp 因空串解析失败覆辙。非 macOS 腿不传 args（宿默认）。
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          # Intel 桌面包：在 arm64 runner 上交叉编译，锁最低系统版本 10.15。
+          # 没有这条腿就只有 aarch64 dmg —— 10.15 只有 Intel，根本装不上。
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+            min_env: 10.15
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -70,7 +86,17 @@ jobs:
           node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # 交叉编译 macOS 切片需要先装对应 target；非 macOS 腿为空不影响。
+          # 同 cli/mcp：绝不能写 `matrix.target || ''` 造成空串，用 shell 判断。
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      # Intel 桌面腿锁部署目标到 10.15。写进 GITHUB_ENV 供后续 tauri-action
+      # 的 rustc 继承；用 if 守卫而非空串 env（参见 cli job 同名注释）。
+      - name: Set macOS deployment target
+        if: matrix.min_env != ''
+        shell: bash
+        run: echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.min_env }}" >> "$GITHUB_ENV"
       # Tauri 2 在 Linux 上的构建依赖，与 ci.yml 的 rust job 用同一份清单。
       # 注意是 libayatana-appindicator3-dev 而不是旧的 libappindicator3-dev ——
       # Ubuntu 22.04 起只发前者。
@@ -95,6 +121,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          # 每条 macOS 腿带 --target，产出带架构后缀的独立 dmg（_aarch64 / _x64）。
+          # 非 macOS 腿 args 未定义 → 空串 → tauri-action 用宿默认 target，行为不变。
+          args: ${{ matrix.args }}
           tagName: ${{ github.ref_name }}
           releaseName: "RepoPrism ${{ github.ref_name }}"
           releaseBody: |
