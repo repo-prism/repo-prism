@@ -21,7 +21,7 @@ curl -s https://api.github.com/repos/repo-prism/repo-prism \
 
 # 工具数（线上包发布后）
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
-  | npx -y repoprism-mcp \
+  | npx -y @repoprism/mcp \
   | python3 -c 'import sys,json;[print(len(json.loads(l)["result"]["tools"])) for l in sys.stdin]'
 ```
 

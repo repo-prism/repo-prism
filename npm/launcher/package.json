@@ -1,5 +1,5 @@
 {
-  "name": "repoprism-mcp",
+  "name": "@repoprism/mcp",
   "version": "0.5.0",
   "description": "A 100% local, read-only MCP server for repository intelligence",
   "license": "MIT",

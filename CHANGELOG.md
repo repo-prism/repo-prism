@@ -9,7 +9,7 @@
 
 ### Added
 
-- **npm 一键安装入口**：`npx -y repoprism-mcp` —— 新增主包 `repoprism-mcp` 与 4 个
+- **npm 一键安装入口**：`npx -y @repoprism/mcp` —— 新增主包 `@repoprism/mcp` 与 4 个
   `@repoprism/mcp-<平台>` 平台包（`optionalDependencies` 按 os/cpu 自动选择，
   无 postinstall、不下载、不联网）。发布由 `npm-publish.yml` 手动触发，与 draft release 解耦。
 - **第 7 个只读工具 `repoprism_impact`**：基于**历史共变**估计改动的影响面 ——

@@ -38,7 +38,7 @@
 > 下面的步骤 3 是已验证的正确配置。
 
 1. 注册 / 登录 npm 账号：<https://www.npmjs.com/signup>
-2. 创建免费组织 scope `@repoprism`（npm → Organizations → Create），或直接用个人账号发布无 scope 主包 `repoprism-mcp`，平台包用 `@repoprism/*` 则需组织。
+2. 创建免费组织 scope `@repoprism`（npm → Organizations → Create）。主包 `@repoprism/mcp` 与 4 个平台包 `@repoprism/mcp-*` 都在这个 scope 下——**主包必须带 scope**（见下方排障 3 的首发悖论）。
 3. 生成 **granular access token**（关键：务必勾 Bypass 2FA）：
    npm → 头像 → Access Tokens → **Generate New Token** → **Granular Access Token**，按下面填：
 
@@ -47,7 +47,7 @@
    | Token name | `repo-prism-ci` |
    | **Bypass two-factor authentication** | ✅ **必须勾选**（否则 publish 报 EOTP） |
    | Packages and scopes → Permissions | `Read and write (publish and stage)` |
-   | Select packages / scopes | 选中 `repoprism-mcp` 与 `@repoprism`（或 All Packages） |
+   | Select packages / scopes | 选中 `@repoprism` scope（覆盖主包 @repoprism/mcp 与 4 平台包） |
    | Expiration | 自定义，例如 90 天（到期需轮换） |
 
    复制生成的 token（页面只显示一次）。
@@ -64,7 +64,7 @@
 
 验证（**无需本地 npm 登录**：发布全程在 GitHub Actions 内完成，用上面写入的 Secret 认证；本地只做只读查询）：
 ```bash
-npm view repoprism-mcp version   # 应 404（尚未发布）；只读命令，无需登录
+npm view @repoprism/mcp version   # 应 404（尚未发布）；只读命令，无需登录
 ```
 
 本地 `npm login` 与否**不影响发布**——本流程从不在本机执行 `npm publish`。只有当你绕过 CI、手动本地发布时才需要本地凭据。工作流已加预检步骤：若 Secret 为空/失效会早失败并给出提示。
@@ -92,8 +92,8 @@ GitHub → Actions → **Publish npm packages** → Run workflow：
 工作流会下载 4 个二进制 → 组装 → 先发 4 平台包再发主包。完成后验证：
 
 ```bash
-npm view repoprism-mcp dist-tags.latest        # 应为 0.5.0
-npx -y repoprism-mcp <<'EOF'
+npm view @repoprism/mcp dist-tags.latest        # 应为 0.5.0
+npx -y @repoprism/mcp <<'EOF'
 {"jsonrpc":"2.0","id":1,"method":"tools/list"}
 EOF
 # 应列出 7 个工具
@@ -112,7 +112,7 @@ npm error This operation requires a one-time password from your authenticator.
 **修复**（无需改代码）：
 1. npmjs.com → 头像 → Access Tokens → 撤销旧 token
 2. 重新 Generate New Token → Granular → **勾选 Bypass two-factor authentication**，
-   权限 `Read and write (publish and stage)`，scope 覆盖 `repoprism-mcp` 与 `@repoprism`
+   权限 `Read and write (publish and stage)`，scope 覆盖 `@repoprism`
 3. 更新仓库 Secret `NPM_TOKEN` 为这个新 token
 4. Actions 页重新 Run workflow（填同样 version 与 run_id）
 
@@ -134,12 +134,29 @@ npm error git@github.com: Permission denied (publickey).
 **修复（已合入工作流）**：主包改为 `cd npm/launcher && npm publish`，用目录上下文避开 shorthand 解析。
 注意：这个坑只在主包（路径恰好两段）出现，且和 token / 2FA 无关——token 此时已验证有效。
 
-**当前 registry 状态**：4 个平台包 `@repoprism/mcp-*` 的 `0.5.0` 已发布成功；只有主包 `repoprism-mcp` 未发布。
+**当前 registry 状态**：4 个平台包 `@repoprism/mcp-*` 的 `0.5.0` 已发布成功；只有主包 `@repoprism/mcp` 未发布。
 带修复重跑会 SKIP 平台包、只发主包。
+
+#### 排障 3：主包报 `E403 — You may not perform that action with these credentials`（2026-11-28 第三次实测）
+
+**现象**：预检通过、4 平台包 SKIP，主包 publish 报：
+```
+npm error code E403
+npm error 403 Forbidden - PUT https://registry.npmjs.org/repoprism-mcp - You may not perform that action with these credentials.
+```
+**根因（首发悖论）**：主包原本是无 scope 名 `repoprism-mcp`。granular token 的 "All Packages" 只授予
+*"all packages the user account has access to"*（npm 官方文档原话）——一个**尚未发布、registry 里不存在**的
+新包名，账号对它还没有"access"，所以 token 权限覆盖不到 → 首发必 403。
+而 `@repoprism` scope 已存在，token 对 scope 的写权限已由 4 个平台包发布成功证实。
+
+**修复（已合入）**：主包改为 scoped 名 **`@repoprism/mcp`**，纳入已授权的 `@repoprism` scope，
+scope 内新包自动继承 token 权限。所有安装命令、JSON 配置、文档同步更新。
+
+**好处**：无需重新生成 token（现有 token 对 scope 的权限已验证有效），重跑即可发布主包。
 
 **长期方案**：首发成功后迁移到 Trusted Publishing (OIDC)，彻底免 token（见步骤 2 备选）。
 
-发错版本用 `npm deprecate repoprism-mcp@0.5.0 "use 0.5.1"`，**不要 unpublish**。
+发错版本用 `npm deprecate @repoprism/mcp@0.5.0 "use 0.5.1"`，**不要 unpublish**。
 
 ### 步骤 6 · 渠道提交（npm 发布后才做）
 

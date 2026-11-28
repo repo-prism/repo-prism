@@ -6,7 +6,7 @@
 ## 段 1：一条命令启动（npx）
 
 ```bash
-npx -y repoprism-mcp <<'EOF'
+npx -y @repoprism/mcp <<'EOF'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 EOF
@@ -18,7 +18,7 @@ EOF
 ## 段 2：影响面调用（历史共变）
 
 ```bash
-npx -y repoprism-mcp <<'EOF'
+npx -y @repoprism/mcp <<'EOF'
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"repoprism_impact","arguments":{"path":".","files":["README.md"],"window":50,"top":5}}}
 EOF
 ```
