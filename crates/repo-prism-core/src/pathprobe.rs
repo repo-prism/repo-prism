@@ -301,4 +301,40 @@ mod tests {
             assert!(!probe.hint().is_empty());
         }
     }
+
+    #[test]
+    fn serde_kind_matches_rust_kind() {
+        // 前端拖放逻辑按 `kind === "not_a_directory"` 判断是否要退回父目录。
+        // serde 的 snake_case 转换一旦改名，前端会静默失效 —— 这里钉住它。
+        let probes = [
+            PathProbe::Directory {
+                path: "/tmp".to_string(),
+            },
+            PathProbe::RemoteUrl {
+                input: "https://example.com/a.git".to_string(),
+            },
+            PathProbe::NotFound {
+                path: "/nope".to_string(),
+            },
+            PathProbe::NotADirectory {
+                path: "/tmp/a".to_string(),
+            },
+            PathProbe::PermissionDenied {
+                path: "/root".to_string(),
+            },
+            PathProbe::Empty,
+            PathProbe::IoError {
+                path: "/tmp".to_string(),
+                message: "boom".to_string(),
+            },
+        ];
+        for probe in probes {
+            let expected = probe.kind();
+            let value = serde_json::to_value(&probe).expect("PathProbe 必须可序列化");
+            assert_eq!(
+                value["kind"], expected,
+                "serde 的 kind 标签必须与 Rust 侧一致：{expected}"
+            );
+        }
+    }
 }
