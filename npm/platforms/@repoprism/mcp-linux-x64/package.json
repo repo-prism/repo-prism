@@ -1,6 +1,6 @@
 {
   "name": "@repoprism/mcp-linux-x64",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "RepoPrism MCP native binary for linux-x64 (read-only, local)",
   "license": "MIT",
   "repository": {

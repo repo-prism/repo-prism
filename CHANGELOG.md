@@ -5,6 +5,16 @@
 `npm/launcher/package.json` / 4 个 `@repoprism/mcp-*` 平台包），
 由 `pnpm release:dry`（内部调用 `scripts/check-versions.mjs`）校验一致性。
 
+## [0.6.0] - 2026-11-28
+
+### Fixed
+
+- **npm 发布验证假失败**：`npm view` 查完整 packument（CDN 传播数分钟），publish 后立即验证会误报 404 使 job 失败。新增 `scripts/npm-published.sh` 改查 version 元数据端点（即刻可读），幂等探测与最终验证全部改用它，验证加 12×10s 有界重试。
+
+### Added
+
+- **macOS 10.15 支持**：Intel 二进制（CLI + MCP）显式锁定 `MACOSX_DEPLOYMENT_TARGET=10.15`；新增 `scripts/check-macos-minos.sh` 在发布 CI 用 `vtool` 校验 Mach-O minos ≤ 10.15，防止 SDK 升级悄悄抬高最低版本。README 新增「系统要求」表。
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
