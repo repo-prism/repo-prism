@@ -7,6 +7,7 @@ pub mod analysis;
 pub mod git;
 pub mod impact;
 pub mod model;
+pub mod pathprobe;
 pub mod sessions;
 pub mod summarizer;
 
@@ -22,6 +23,10 @@ pub use impact::{
     MAX_TOP, MAX_WINDOW,
 };
 pub use model::*;
+pub use pathprobe::{
+    classify_input_path, git_runtime, parse_git_version, version_at_least, GitRuntime, PathProbe,
+    MIN_GIT_VERSION,
+};
 pub use sessions::{RepoSet, DEFAULT_CAP};
 pub use summarizer::{
     build_changes_prompt, build_commit_prompt, OllamaConfig, OllamaSummarizer, DEFAULT_ENDPOINT,

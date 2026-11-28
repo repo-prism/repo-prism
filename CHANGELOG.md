@@ -4,6 +4,18 @@
 版本与关键参数的**唯一真源是 `project.config.json`**；`pnpm sync:version` 回写全部 manifest，
 `pnpm release:dry`（内部调用 `scripts/check-versions.mjs`）校验所有声明与 workflow 参数对齐真源。
 
+## [Unreleased]
+
+### Fixed
+
+- **旧版 Git 打不开仓库**：`Git::open` 原先一次性请求 `rev-parse --path-format=absolute`，该选项从 Git 2.31 才有；旧版把它当未知选项回显到 stdout，污染三行布局解析并报 `not a git repository: --path-format=absolute`。改为只请求三个老版本即支持的查询，相对路径由本地词法规范化补齐；`spawn` 次数仍为 1。新增子进程回归测试（PATH 注入的假 git 拒绝新选项）与布局解析单测。
+
+### Added
+
+- **桌面端文件夹选择**：顶栏新增「选择文件夹…」按钮（Tauri native dialog），支持拖拽目录/文件到窗口打开（`dragDropEnabled`）、最近打开历史（localStorage，可单条移除/清空）、`Cmd/Ctrl+O` 与 `F5` 快捷键。
+- **打开前预检与友好错误（预案）**：新增 `pathprobe` 模块，在启动 Git 子进程前识别远程地址、路径不存在、不是目录、权限不足、空输入；低版本 Git 只告警不拦截；仓库会话判定复用会话表，不增加首屏子进程。错误提示按原因给中文标题与下一步建议，技术原文折叠展示。
+- **环境诊断**：设置面板新增「环境诊断」，展示 Git 版本与最低要求、平台/架构、会话表占用，便于用户自助排障与报障。
+
 ## [0.6.0] - 2026-11-28
 
 ### Fixed

@@ -106,6 +106,18 @@ body,
   color: var(--text);
   border-color: var(--accent);
 }
+/* 文件夹选择是常见入口，但「打开」才是主按钮：用描边区分层级 */
+.open-bar .folder-btn {
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.open-bar .folder-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
 
 /* 仓库切换条（US-9 / TASK-019） */
 .repo-tabs {
@@ -158,13 +170,47 @@ body,
   color: var(--danger);
 }
 
-.error-banner {
+.error-banner,
+.warning-banner {
   padding: 10px 20px;
+  border-bottom: 1px solid;
+  font-size: 12px;
+}
+.error-banner {
   background: rgba(248, 113, 113, 0.12);
   color: var(--danger);
-  border-bottom: 1px solid rgba(248, 113, 113, 0.25);
+  border-color: rgba(248, 113, 113, 0.25);
+}
+.warning-banner {
+  background: rgba(251, 191, 36, 0.1);
+  color: var(--warning);
+  border-color: rgba(251, 191, 36, 0.25);
+}
+.issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.issue-head span {
+  color: var(--muted);
+}
+.error-banner details {
+  margin-top: 6px;
   font-family: var(--mono);
-  font-size: 12px;
+}
+.error-banner summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.error-banner code {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
 }
 
 .welcome {
@@ -178,6 +224,88 @@ body,
   font-size: 28px;
   margin: 0 0 8px;
   color: var(--text);
+}
+.welcome-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 18px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.primary {
+  padding: 9px 18px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #06111f;
+  font-weight: 600;
+  cursor: pointer;
+}
+.primary:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.ghost.small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.recent-section {
+  margin: 18px 0;
+  text-align: left;
+}
+.recent-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.recent-title h2 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.recent-list li {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.recent-list li:last-child {
+  border-bottom: none;
+}
+.recent-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.recent-open:hover:not(:disabled) {
+  background: var(--bg-elev);
+}
+.recent-open code {
+  color: var(--muted);
+  font-size: 11px;
+  word-break: break-all;
+}
+.recent-name {
+  font-weight: 600;
 }
 .welcome ul {
   list-style: none;
@@ -1311,6 +1439,30 @@ body,
 .modal-actions button.ghost:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.diagnostics {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.diagnostics summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.diagnostics dl {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 4px 10px;
+  margin: 10px 0 0;
+}
+.diagnostics dt {
+  color: var(--muted);
+}
+.diagnostics dd {
+  margin: 0;
+  word-break: break-word;
 }
 .modal-actions button:disabled {
   opacity: 0.5;

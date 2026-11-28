@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { type AiSettings, getAiSettings, setAiSettings, testAiConnection } from "../lib/api";
+import {
+  type AiSettings,
+  type Diagnostics,
+  getAiSettings,
+  getDiagnostics,
+  setAiSettings,
+  testAiConnection,
+} from "../lib/api";
 
 interface Props {
   open: boolean;
@@ -24,6 +31,7 @@ export function AiSettingsPanel({ open, onClose, onSaved }: Props) {
   const [models, setModels] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<"test" | "save" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -32,6 +40,9 @@ export function AiSettingsPanel({ open, onClose, onSaved }: Props) {
     getAiSettings()
       .then(setSettings)
       .catch((e) => setMessage(`读取设置失败：${String(e)}`));
+    getDiagnostics()
+      .then(setDiagnostics)
+      .catch(() => setDiagnostics(null));
   }, [open]);
 
   useEffect(() => {
@@ -149,6 +160,29 @@ export function AiSettingsPanel({ open, onClose, onSaved }: Props) {
                   {busy === "save" ? "保存中…" : "保存"}
                 </button>
               </div>
+
+              <details className="diagnostics">
+                <summary>环境诊断（报障时请附上）</summary>
+                {diagnostics === null ? (
+                  <p className="hint">读取失败。</p>
+                ) : (
+                  <dl>
+                    <dt>Git 版本</dt>
+                    <dd>
+                      {diagnostics.gitVersion ?? "未找到"}（最低 {diagnostics.minimumGitVersion}
+                      {diagnostics.gitOk ? "，符合要求" : "，低于推荐版本"}）
+                    </dd>
+                    <dt>平台</dt>
+                    <dd>
+                      {diagnostics.platform} / {diagnostics.arch}
+                    </dd>
+                    <dt>已打开仓库</dt>
+                    <dd>
+                      {diagnostics.openRepos} / {diagnostics.repoCap}
+                    </dd>
+                  </dl>
+                )}
+              </details>
             </>
           )}
         </div>

@@ -1,7 +1,8 @@
 use repo_prism_core::{
-    build_commit_prompt, BlobPreview, ChangeAnalysis, CommitDetail, CommitInfo, Diff, Git,
-    LineStats, OllamaConfig, OllamaSummarizer, RemoteInfo, RepoSet, RepoSnapshot, Summarizer,
-    WorkspaceInfo, DEFAULT_ENDPOINT, DEFAULT_MODEL, DEFAULT_TIMEOUT_SECS,
+    build_commit_prompt, classify_input_path, git_runtime, BlobPreview, ChangeAnalysis,
+    CommitDetail, CommitInfo, Diff, Git, LineStats, OllamaConfig, OllamaSummarizer, PathProbe,
+    RemoteInfo, RepoSet, RepoSnapshot, Summarizer, WorkspaceInfo, DEFAULT_ENDPOINT, DEFAULT_MODEL,
+    DEFAULT_TIMEOUT_SECS, MIN_GIT_VERSION,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -34,6 +35,106 @@ fn with_git<T, E: std::fmt::Display>(
 ) -> Result<T, String> {
     let git = state.repos.open(path).map_err(|e| e.to_string())?;
     f(&git).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// 打开前的预检与环境诊断（「预案」层）
+// ---------------------------------------------------------------------------
+
+/// 预检结果。前端据此给出可操作的提示，而不是把 Git 的原始回显丢给用户。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PathAssessment {
+    kind: String,
+    title: String,
+    detail: String,
+    hint: String,
+    can_open: bool,
+    resolved_path: Option<String>,
+    warning: Option<String>,
+    git_version: Option<String>,
+    minimum_git_version: &'static str,
+}
+
+impl PathAssessment {
+    fn from_probe(probe: PathProbe) -> Self {
+        Self {
+            kind: probe.kind().to_string(),
+            title: probe.title().to_string(),
+            detail: probe.detail(),
+            hint: probe.hint().to_string(),
+            can_open: probe.can_open(),
+            resolved_path: None,
+            warning: None,
+            git_version: git_runtime().version.clone(),
+            minimum_git_version: MIN_GIT_VERSION,
+        }
+    }
+}
+
+/// 打开之前先看一眼输入。远程地址、路径拼错、权限问题在这里就被挡住；
+/// 真正的仓库判定复用会话表，因此随后 `inspect_repo` 不必再解析一次。
+#[tauri::command]
+fn probe_repo_path(path: String, state: State<'_, AppState>) -> PathAssessment {
+    let mut result = PathAssessment::from_probe(classify_input_path(&path));
+    if !result.can_open {
+        return result;
+    }
+
+    let runtime = git_runtime();
+    if runtime.version.is_none() {
+        result.kind = "git_missing".to_string();
+        result.title = "找不到 Git".to_string();
+        result.detail = "本机没有找到可执行的 git，无法读取仓库。".to_string();
+        result.hint = "请安装 Git，并确认它已加入 PATH；安装后重启 RepoPrism。".to_string();
+        result.can_open = false;
+        return result;
+    }
+    if !runtime.meets_minimum {
+        result.warning = Some(format!(
+            "本机 Git {} 低于推荐的最低版本 {}；已启用兼容模式，部分信息可能缺失。",
+            runtime.version.as_deref().unwrap_or("未知"),
+            MIN_GIT_VERSION
+        ));
+    }
+
+    match state.repos.open(&path) {
+        Ok(git) => {
+            result.resolved_path = Some(git.path().to_string_lossy().to_string());
+        }
+        Err(err) => {
+            let message = err.to_string();
+            if message.contains("not a git repository") {
+                result.kind = "not_a_repository".to_string();
+                result.title = "这个文件夹不是 Git 仓库".to_string();
+                result.detail = format!("Git 无法在这里找到仓库元数据：{message}");
+                result.hint = "请选择包含 .git 的仓库根目录；仓库内的子文件夹也可以。".to_string();
+            } else {
+                result.kind = "git_error".to_string();
+                result.title = "读取仓库信息失败".to_string();
+                result.detail = message;
+                result.hint =
+                    "确认该目录可读取后重试；若问题持续，请看设置里的环境诊断。".to_string();
+            }
+            result.can_open = false;
+        }
+    }
+    result
+}
+
+/// 环境诊断。给设置面板的「自检」用，用户截图报障时也能一眼看出版本问题。
+#[tauri::command]
+fn get_diagnostics(state: State<'_, AppState>) -> serde_json::Value {
+    let runtime = git_runtime();
+    serde_json::json!({
+        "gitVersion": runtime.version,
+        "minimumGitVersion": MIN_GIT_VERSION,
+        "gitOk": runtime.meets_minimum,
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "openRepos": state.repos.len(),
+        "repoCap": state.repos.cap(),
+    })
 }
 
 /// 当前打开的仓库根，供界面画切换条。
@@ -315,8 +416,11 @@ fn summarize_commit(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
+            probe_repo_path,
+            get_diagnostics,
             inspect_repo,
             get_commits,
             get_commit_detail,

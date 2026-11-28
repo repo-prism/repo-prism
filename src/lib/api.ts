@@ -218,6 +218,99 @@ export async function closeRepo(path: string): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------
+// 打开前预检与环境诊断（预案层）
+//
+// `probe_repo_path` 在起首屏那四条命令之前先跑，把远程地址、路径拼错、权限不足
+// 这类「不是仓库本身的问题」挡在门外；返回文案由后端同一处生成，桌面端与
+// 其它宿主看到的是同一套提示。
+// ---------------------------------------------------------------------------
+
+export interface PathAssessment {
+  kind: string;
+  title: string;
+  detail: string;
+  hint: string;
+  canOpen: boolean;
+  resolvedPath: string | null;
+  warning: string | null;
+  gitVersion: string | null;
+  minimumGitVersion: string;
+}
+
+export async function probeRepoPath(path: string): Promise<PathAssessment> {
+  return invoke<PathAssessment>("probe_repo_path", { path });
+}
+
+export interface Diagnostics {
+  gitVersion: string | null;
+  minimumGitVersion: string;
+  gitOk: boolean;
+  platform: string;
+  arch: string;
+  openRepos: number;
+  repoCap: number;
+}
+
+export async function getDiagnostics(): Promise<Diagnostics> {
+  return invoke<Diagnostics>("get_diagnostics");
+}
+
+/** 预检本身也失败时的兜底：把技术错误翻译成人能照着做的提示。 */
+export function describeOpenFailure(
+  input: string,
+  error: unknown,
+): { title: string; hint: string; technical: string } {
+  const technical = String(error);
+  const lower = technical.toLowerCase();
+  const trimmed = input.trim();
+  const remote =
+    /^(https?|ssh|git|file):\/\//i.test(trimmed) ||
+    /^[\w.-]+@[\w.-]+:/.test(trimmed) ||
+    /^git@/i.test(trimmed);
+
+  if (remote) {
+    return {
+      title: "这是远程地址，不是本地文件夹",
+      hint: "请先把仓库 clone 到本地，再用「选择文件夹」打开 clone 出来的目录。",
+      technical,
+    };
+  }
+  if (lower.includes("not a git repository")) {
+    return {
+      title: "这个文件夹不是 Git 仓库",
+      hint: "请选择包含 .git 的仓库根目录；仓库内的子文件夹也可以。",
+      technical,
+    };
+  }
+  if (lower.includes("failed to run git") || lower.includes("spawn git")) {
+    return {
+      title: "找不到 Git 可执行文件",
+      hint: "请安装 Git 并确认它已加入 PATH，然后重启 RepoPrism。",
+      technical,
+    };
+  }
+  if (lower.includes("permission denied") || lower.includes("eacces")) {
+    return {
+      title: "没有访问权限",
+      hint: "检查该目录的读取权限，或换一个有权限的位置。",
+      technical,
+    };
+  }
+  if (lower.includes("no such file") || lower.includes("enoint")) {
+    return {
+      title: "找不到这个路径",
+      hint: "检查拼写，或用「选择文件夹」从磁盘上选一个目录。",
+      technical,
+    };
+  }
+  return {
+    title: "打开仓库失败",
+    hint: "确认目录可读取后重试；若问题持续，请在设置里查看环境诊断。",
+    technical,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // 外部工具跳转（US-8）
 // ---------------------------------------------------------------------------
 

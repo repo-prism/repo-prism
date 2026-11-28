@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -141,6 +141,82 @@ pub struct Git {
     refs_cache: Option<Mutex<Option<CachedRefs>>>,
 }
 
+/// 把用户传入的目录变成**绝对且已规范化**的基准路径。
+///
+/// `git -C <path>` 会把 `<path>` 当 cwd，因此相对 `--git-common-dir` 要以它为基准
+/// 才能补成绝对路径。相对输入则以当前工作目录为起点。
+fn absolute_base(path: &Path) -> Result<PathBuf> {
+    if path.is_absolute() {
+        Ok(normalize_path(path))
+    } else {
+        Ok(normalize_path(&std::env::current_dir()?.join(path)))
+    }
+}
+
+/// 纯词法规范化：消掉 `.` 与 `..`，不碰文件系统、不解析符号链接。
+///
+/// 不用 `canonicalize`：它在 Windows 上会产生 `\\?\` 前缀，而且会让「用户看到的
+/// 路径」变成另一个字符串；这里只需要让三条布局输出变成可直接比较的绝对路径。
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        out
+    }
+}
+
+/// 把一条 rev-parse 输出补成绝对路径：绝对输出照用，相对输出以 `base` 为基准。
+fn absolute_from(base: &Path, value: &str) -> PathBuf {
+    let path = Path::new(value);
+    if path.is_absolute() {
+        normalize_path(path)
+    } else {
+        normalize_path(&base.join(path))
+    }
+}
+
+/// 解析 `rev-parse --show-toplevel --absolute-git-dir --git-common-dir` 的三行输出。
+///
+/// 这里刻意不依赖 `--path-format=absolute`：三个查询在老版本 git 上都存在，
+/// 只有 `--git-common-dir` 可能给相对路径，由 [`absolute_from`] 补齐。
+/// 多出来的行一律视为异常 —— 老 git 遇到不认识的选项会把它回显到 stdout，
+/// 那种输出绝不能当路径用。
+fn parse_repo_layout(text: &str, base: &Path) -> Result<(PathBuf, PathBuf, PathBuf)> {
+    let mut lines = text.lines();
+    let repo = lines.next().unwrap_or("").trim();
+    let git_dir = lines.next().unwrap_or("").trim();
+    let common_dir = lines.next().unwrap_or("").trim();
+    // 三行缺一不可：缓存要靠 git_dir / common_dir 定位引用数据，
+    // 缺了就会去读一个空路径，指纹恒等于「空目录的哈希」——缓存永不失效。
+    if repo.is_empty() || git_dir.is_empty() || common_dir.is_empty() {
+        anyhow::bail!(
+            "git rev-parse did not report the repository layout for {}",
+            base.display()
+        );
+    }
+    if lines.next().is_some() {
+        anyhow::bail!(
+            "git rev-parse returned unexpected extra output for {}",
+            base.display()
+        );
+    }
+    Ok((
+        absolute_from(base, repo),
+        absolute_from(base, git_dir),
+        absolute_from(base, common_dir),
+    ))
+}
+
 impl Git {
     /// 打开仓库，**不缓存**引用映射。每次读取都重新起一次 `for-each-ref`。
     ///
@@ -163,13 +239,20 @@ impl Git {
     }
 
     fn open_inner(path: &Path, cache_refs: bool) -> Result<Self> {
+        // 兼容性（旧版 git 的实测故障）：`--path-format=absolute` 是 git 2.31
+        // 才引入的。旧版把它当未知选项**原样回显到 stdout**，于是三行布局输出
+        // 变成四行，第二行是选项字符串本身，最终会报
+        // `not a git repository: --path-format=absolute`。
+        //
+        // 这里不使用该选项，只请求三个 ancient 就存在的查询；
+        // `--git-common-dir` 在旧版上可能给相对 cwd 的路径，由
+        // `parse_repo_layout` 以 `-C` 的目标目录为基准补齐。
+        // 进程数仍是 1 —— 引用缓存与 spawn 契约都不受影响。
         let out = Command::new("git")
             .arg("-C")
             .arg(path)
             .args([
                 "rev-parse",
-                // 必须放在被它影响的选项之前：否则 `--git-common-dir` 会相对 cwd 输出
-                "--path-format=absolute",
                 "--show-toplevel",
                 "--absolute-git-dir",
                 "--git-common-dir",
@@ -180,22 +263,12 @@ impl Git {
             anyhow::bail!("not a git repository: {}", path.display());
         }
         let text = String::from_utf8(out.stdout)?;
-        let mut lines = text.lines();
-        let repo = lines.next().unwrap_or("").trim();
-        let git_dir = lines.next().unwrap_or("").trim();
-        let common_dir = lines.next().unwrap_or("").trim();
-        // 三行缺一不可：缓存要靠 git_dir / common_dir 定位引用数据，
-        // 缺了就会去读一个空路径，指纹恒等于「空目录的哈希」——缓存永不失效。
-        if repo.is_empty() || git_dir.is_empty() || common_dir.is_empty() {
-            anyhow::bail!(
-                "git rev-parse did not report the repository layout for {}",
-                path.display()
-            );
-        }
+        let base = absolute_base(path)?;
+        let (repo, git_dir, common_dir) = parse_repo_layout(&text, &base)?;
         Ok(Self {
-            repo: repo.into(),
-            git_dir: git_dir.into(),
-            common_dir: common_dir.into(),
+            repo,
+            git_dir,
+            common_dir,
             spawns: AtomicUsize::new(1),
             refs_cache: cache_refs.then(|| Mutex::new(None)),
         })
@@ -1378,10 +1451,11 @@ mod tests {
     use super::{
         blob_spec, bytes_to_text, cap_hex_bytes, cap_patch, cap_text_preview, classify_blob,
         hex_dump, looks_like_svg, parse_ahead_behind, parse_head_meta, parse_lfs_pointer,
-        parse_remote, parse_stashes, parse_worktrees, read_number, state_from_markers,
-        HEX_PREVIEW_BYTES, MAX_DIFF_BYTES, MAX_PREVIEW_TEXT_BYTES,
+        parse_remote, parse_repo_layout, parse_stashes, parse_worktrees, read_number,
+        state_from_markers, HEX_PREVIEW_BYTES, MAX_DIFF_BYTES, MAX_PREVIEW_TEXT_BYTES,
     };
     use crate::model::{BlobKind, ImageFormat, RepoState};
+    use std::path::{Path, PathBuf};
 
     // 注意：本模块位于 core/src 下，会被 read-only guard 扫描。
     // 第四层（写动词黑名单）**全局生效、不看语句是否在调 Git**，所以这里
@@ -1987,5 +2061,48 @@ stash@{1}\x1f9f8e7d6\x1fWIP on main: 1a2b3c4 first\n\x1e";
         // 命令里虽然已经加了 `--`，这里仍挡一道（纵深防御）。
         assert!(blob_spec("-evil", "a.txt").is_err());
         assert!(blob_spec("HEAD", "-a.txt").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_git_layout_uses_base_for_relative_common_dir() {
+        let base = Path::new("/Users/me/Code/demo");
+        let (repo, git_dir, common_dir) = parse_repo_layout(
+            "/Users/me/Code/demo\n/Users/me/Code/demo/.git\n.git\n",
+            base,
+        )
+        .expect("旧版 git 的三行输出必须能解析");
+        assert_eq!(repo, PathBuf::from("/Users/me/Code/demo"));
+        assert_eq!(git_dir, PathBuf::from("/Users/me/Code/demo/.git"));
+        assert_eq!(common_dir, PathBuf::from("/Users/me/Code/demo/.git"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn layout_parser_rejects_echoed_unknown_option() {
+        // 老 git 遇到不认识的选项会把它回显到 stdout；多出来的那一行
+        // 绝不能被当成路径塞进状态里。
+        let err = parse_repo_layout(
+            "--path-format=absolute\n/Users/me/Code/demo\n/Users/me/Code/demo/.git\n.git\n",
+            Path::new("/Users/me/Code/demo"),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("unexpected extra output"),
+            "选项回显必须被认出来：{err}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn layout_parser_normalizes_dot_segments() {
+        let base = Path::new("/Users/me/Code/demo");
+        let (_, git_dir, common_dir) = parse_repo_layout(
+            "/Users/me/Code/demo\n/Users/me/Code/demo/./.git\n../demo/.git\n",
+            base,
+        )
+        .expect("包含点段的路径应被规范化");
+        assert_eq!(git_dir, PathBuf::from("/Users/me/Code/demo/.git"));
+        assert_eq!(common_dir, PathBuf::from("/Users/me/Code/demo/.git"));
     }
 }
