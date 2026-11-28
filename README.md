@@ -9,6 +9,21 @@ npx -y @repoprism/mcp
 
 一个命令启动 MCP Server，无需克隆、无需编译、无需 API Key，也不会把代码发送到任何地方。
 
+## 系统要求
+
+| 平台 | 最低版本 | 说明 |
+|---|---|---|
+| **macOS (Intel / x64)** | **10.15 Catalina** | Intel 二进制显式锁定部署目标为 10.15 |
+| **macOS (Apple Silicon / arm64)** | **11.0 Big Sur** | Apple Silicon 原生下限即 11.0，无 10.15 版本 |
+| Windows (x64) | Windows 10 | |
+| Linux (x64) | glibc 2.17+ | |
+
+**运行时依赖**：`npx` 入口需要 **Node.js 18 / 20**（macOS 10.15 上可安装的最高版本为 Node 20；Node 22+ 要求 macOS 11.0+，无法用于 10.15）。
+若只需独立二进制（`repoprism-mcp`），则**不需要 Node**——它是纯 Rust 静态链接程序，无 C 库依赖（TLS 已关闭、git 走系统命令），
+因此 Intel 二进制可在 macOS 10.15+ 直接运行。发布 CI 用 `vtool` 校验 Mach-O 的 `LC_BUILD_VERSION minos ≤ 10.15`。
+
+桌面安装包（Tauri 2）官方支持 macOS 10.15+；当前未做代码签名与公证，安装时会有系统警告。
+
 ## 三分钟接入
 
 MCP 工具都要求传 `path`（仓库绝对路径）。下面配置只负责拉起进程，路径由 Agent 用当前项目根目录自动填入。

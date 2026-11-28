@@ -126,9 +126,12 @@ jobs:
           # Intel 切片在 arm64 runner 上交叉编译：rustup 装目标，系统 clang
           # 带 -arch x86_64，macOS SDK 两个切片都在。**不依赖 macos-13** ——
           # 那是最后一代 Intel runner，已在退役路径上。
+          # min_env 把 Intel 切片的部署目标锁到 10.15（Catalina），保证二进制
+          # 能在 10.15+ 运行；arm64 原生下限是 11.0，无需也不能设更低。
           - os: macos-latest
             target: x86_64-apple-darwin
             name: repoprism-macos-x86_64
+            min_env: 10.15
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: repoprism-windows-x86_64
@@ -139,7 +142,15 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       # --locked：发布产物必须与仓库里提交的 Cargo.lock 完全对应
+      # MACOSX_DEPLOYMENT_TARGET 只在 Intel macOS 切片设置（matrix.min_env），
+      # 其余平台为空串不影响构建。显式锁定避免 SDK 升级把最低版本悄悄抬高。
       - run: cargo build --release --locked -p repo-prism-cli --target ${{ matrix.target }}
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_env || '' }}
+      - name: Verify macOS deployment target
+        if: matrix.min_env != ''
+        shell: bash
+        run: bash scripts/check-macos-minos.sh "target/${{ matrix.target }}/release/repoprism" "${{ matrix.min_env }}"
       - name: Stage the binary
         shell: bash
         run: |
@@ -177,11 +188,13 @@ jobs:
             npm: darwin-arm64
             npm_bin: repoprism-mcp
           # 与 cli 同一策略：Intel 切片在 arm64 runner 上交叉编译，不依赖 macos-13
+          # min_env 把 npx 分发的 Intel 二进制锁到 10.15，与 README 系统要求一致。
           - os: macos-latest
             target: x86_64-apple-darwin
             name: repoprism-mcp-macos-x86_64
             npm: darwin-x64
             npm_bin: repoprism-mcp
+            min_env: 10.15
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: repoprism-mcp-windows-x86_64.exe
@@ -193,7 +206,14 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      # Intel macOS 切片锁部署目标到 10.15（见 cli job 同名步骤注释）。
       - run: cargo build --release --locked -p repo-prism-mcp --target ${{ matrix.target }}
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_env || '' }}
+      - name: Verify macOS deployment target
+        if: matrix.min_env != ''
+        shell: bash
+        run: bash scripts/check-macos-minos.sh "target/${{ matrix.target }}/release/repoprism-mcp" "${{ matrix.min_env }}"
       - name: Stage the binary
         shell: bash
         run: |

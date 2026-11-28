@@ -97,6 +97,21 @@ git push origin v0.3.0
 
 产物共 **11 个文件**：3 桌面安装包 + 4 CLI + 4 MCP。
 
+### macOS 最低版本（10.15 支持）
+
+Intel 切片（`x86_64-apple-darwin` 的 CLI 与 MCP 二进制）在 `cli` / `mcp-binaries` 两个 job 的
+编译步骤显式设置 `MACOSX_DEPLOYMENT_TARGET=10.15`，把 Mach-O 的最低系统版本锁在 **macOS 10.15 Catalina**。
+背景与依据：
+
+- Rust 对 `x86_64-apple-darwin` 的默认部署目标是 10.12，对 `aarch64-apple-darwin` 是 11.0；
+  Apple Silicon 机器从 11.0 起，本就不存在 10.15，故 arm64 切片无需也无法设更低。
+- 本项目关掉了 ureq 的 TLS（`default-features=false`），依赖树无 `ring` / `security-framework` /
+  `libgit2` 等 C 库，git 走 spawn 系统命令。没有 C 对象把部署目标抬高，所以锁 10.15 可靠生效。
+- 每个 Intel 切片编译后会跑 `scripts/check-macos-minos.sh`，用 macOS 自带 `vtool -show-build`
+  解析 `LC_BUILD_VERSION` 的 `minos` 并断言 `≤ 10.15`；SDK 升级若悄悄抬高下限，CI 会变红拦截。
+- `npx` 入口的 Node 要求是 18/20——macOS 10.15 上可装的最高 Node 就是 20，Node 22+ 需 11.0+，
+  这已在 README「系统要求」表说明。独立二进制不依赖 Node。
+
 ## 5. 人工验收（必做）
 
 产物是 **draft**，不会自动发布。发布前请：
