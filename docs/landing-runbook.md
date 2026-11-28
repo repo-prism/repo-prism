@@ -116,8 +116,10 @@ npm error This operation requires a one-time password from your authenticator.
 3. 更新仓库 Secret `NPM_TOKEN` 为这个新 token
 4. Actions 页重新 Run workflow（填同样 version 与 run_id）
 
-**安全性**：工作流已做**幂等发布**——每个包先 `npm view <pkg>@<version>` 探测，已存在则 `SKIP`，
-不存在才 `publish`。所以无论上次失败在哪个包、留下多少"部分成功"，都能原版本直接重跑，
+**安全性**：工作流已做**幂等发布**——每个包先用 `scripts/npm-published.sh` 探测（查 version 元数据端点
+`GET /<pkg>/<version>`，publish 后即刻可读），已存在则 `SKIP`，不存在才 `publish`。
+不要用 `npm view` 探测：它查完整 packument（CDN 传播数分钟），会把刚发成功的版本误判为"未发布"
+而重复 publish 报 E403（见排障 4）。无论上次失败在哪个包、留下多少"部分成功"，都能原版本直接重跑，
 不会报 `E403 (cannot publish over previously published version)`，也**不需要递增版本号或 deprecate**。
 
 #### 排障 2：主包报 `git ls-remote ssh://git@github.com/npm/launcher.git` / `Permission denied (publickey)`（2026-11-28 第二次实测）
@@ -134,8 +136,8 @@ npm error git@github.com: Permission denied (publickey).
 **修复（已合入工作流）**：主包改为 `cd npm/launcher && npm publish`，用目录上下文避开 shorthand 解析。
 注意：这个坑只在主包（路径恰好两段）出现，且和 token / 2FA 无关——token 此时已验证有效。
 
-**当前 registry 状态**：4 个平台包 `@repoprism/mcp-*` 的 `0.5.0` 已发布成功；只有主包 `@repoprism/mcp` 未发布。
-带修复重跑会 SKIP 平台包、只发主包。
+**当前 registry 状态（2026-11-28 更新）**：5 个包的 `0.5.0` **全部已发布成功**；`npm view` 短暂 404 属
+packument CDN 延迟（见排障 4），不代表发布失败。带修复重跑会 SKIP 全部 5 包并通过验证。
 
 #### 排障 3：主包报 `E403 — You may not perform that action with these credentials`（2026-11-28 第三次实测）
 
@@ -157,6 +159,26 @@ scope 内新包自动继承 token 权限。所有安装命令、JSON 配置、�
 **长期方案**：首发成功后迁移到 Trusted Publishing (OIDC)，彻底免 token（见步骤 2 备选）。
 
 发错版本用 `npm deprecate @repoprism/mcp@0.5.0 "use 0.5.1"`，**不要 unpublish**。
+
+#### 排障 4：publish 成功但验证步骤 `npm view` 报 404、job 判失败（2026-11-28 第四次实测）
+
+**现象**：日志出现 `+ @repoprism/mcp@0.5.0`，但 0.4 秒后 `Verify published package resolves` 的
+`npm view` 报 `E404 ... not in this registry`，job exit 1。
+
+**根因（假失败）**：`npm view` 查完整 packument（CDN 传播数分钟），发布后立刻查必然 404。
+发布其实成功——`dist-tags.latest=0.5.0`、tarball 带 npm 签名、`npm pack` 可下载。
+隐患：幂等探测同样用 `npm view`，重跑会误判未发布→重复 publish→E403。
+
+**修复（已合入）**：新增 `scripts/npm-published.sh` 查 version 元数据端点（即刻可读），
+幂等探测与验证步骤全部改用它，验证加 12×10s 有界重试。
+
+**自查（无需登录）**：
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/@repoprism%2fmcp/0.5.0   # 200 = 已发布
+npm view @repoprism/mcp version                                                            # 可能短暂 404，属延迟
+npx -y @repoprism/mcp --help                                                               # 真正验证安装
+```
+结论：用户侧 `npx -y @repoprism/mcp` 安装路径通畅，不受此 CI 误报影响。
 
 ### 步骤 6 · 渠道提交（npm 发布后才做）
 

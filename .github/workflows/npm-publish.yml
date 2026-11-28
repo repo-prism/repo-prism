@@ -162,7 +162,10 @@ jobs:
       # 避免用户装到「主包有了、平台包还没发」的半安装状态。
       # 幂等发布：若上一轮部分成功（如平台包已发出、主包失败），重跑时已存在的版本必须跳过，
       # 否则 npm publish 报 E403 "cannot publish over previously published version"。
-      # 用 npm view 探测版本是否已存在；这是只读操作，失败即视为"未发布"继续发布。
+      # 探测用 scripts/npm-published.sh 走 version 元数据端点（GET /<pkg>/<ver>），
+      # 它 publish 后即刻可读；绝不能用 npm view——npm view 走完整 packument（CDN 传播，
+      # 实测 publish 后 0.4 秒仍 404），会把刚发成功的版本误判为"未发布"而重复 publish。
+      # 该脚本只读，失败即视为"未发布"继续发布。
       - name: Publish 4 platform packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -171,7 +174,7 @@ jobs:
           set -euo pipefail
           for p in linux-x64 darwin-x64 darwin-arm64 win32-x64; do
             pkg="@repoprism/mcp-$p"
-            if npm view "$pkg@$VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            if bash scripts/npm-published.sh "$pkg" "$VERSION" >/dev/null 2>&1; then
               echo "SKIP $pkg@$VERSION (already published)"
               continue
             fi
@@ -198,7 +201,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if npm view "@repoprism/mcp@$VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+          if bash scripts/npm-published.sh "@repoprism/mcp" "$VERSION" >/dev/null 2>&1; then
             echo "SKIP @repoprism/mcp@$VERSION (already published)"
             exit 0
           fi
@@ -215,8 +218,30 @@ jobs:
           fi
           echo "$out"
 
+      # 关键坑（2026-11-28 第四次实测）：publish 成功后 0.4 秒就 npm view 验证，
+      # 但 npm view 走完整 packument，CDN 传播要数分钟，立刻查就是 404 → job 误判失败。
+      # 发布其实已成功（dist-tags/tarball/签名齐全）。改用 version 端点 + 有界重试：
+      # 端点即刻可读，重试只是兜住 registry 极端情况下的秒级最终一致性。
       - name: Verify published package resolves
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          echo "published @repoprism/mcp@${{ inputs.version }}"
-          npm view "@repoprism/mcp@${{ inputs.version }}" version dist.tarball
+          pkg="@repoprism/mcp"
+          attempt=0
+          max=12
+          until bash scripts/npm-published.sh "$pkg" "$VERSION" >/dev/null 2>&1; do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge "$max" ]; then
+              echo "::error::$pkg@$VERSION 在 ${max} 次重试后仍无法从 registry 验证；请查 registry 状态与发布日志。"
+              exit 1
+            fi
+            echo "verify attempt ${attempt}/${max}: version endpoint not visible yet, retry in 10s..."
+            sleep 10
+          done
+          echo "verified $pkg@$VERSION via version metadata endpoint"
+          # 同时确认 tarball 可解析（走 version 端点，不受 packument CDN 延迟影响）
+          encoded="${pkg//\//%2f}"
+          curl -fsS "https://registry.npmjs.org/${encoded}/${VERSION}" \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print("tarball:", d["dist"]["tarball"])'
+          echo "published @repoprism/mcp@${VERSION} — all 5 packages live"
