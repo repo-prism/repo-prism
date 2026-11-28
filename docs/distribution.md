@@ -26,7 +26,7 @@
 
 PR 描述必须写三件事：
 1. 自述 "I maintain this project."（自我提交要披露）
-2. 安装命令 `npx -y repoprism-mcp`（前提：npm 包已发布）
+2. 安装命令 `npx -y @repoprism/mcp`（前提：npm 包已发布）
 3. 能力边界一句："Rule-based local heuristics and Git-history co-change, not a dependency graph analyzer."
 
 不要写 `prevent` / `best` / `the only` / `blazing-fast`。
@@ -47,7 +47,7 @@ Connect、Toolbox、账号与 API Key、CLI 与 SDK 全部停止）；`smithery.
 
 ## 提交前共同检查清单
 
-- [x] README 顶部有可复制的 `npx` 安装命令，包名 `repoprism-mcp` 已核查可注册
+- [x] README 顶部有可复制的 `npx` 安装命令，包名 `@repoprism/mcp` 已核查可注册
 - [x] 仓库根目录有 MIT LICENSE（本批补齐）
 - [x] README / SPEC / package.json / Cargo.toml / 8 处版本统一为 0.5.0
 - [x] 一句话卖点与实际能力一致，不含 `prevent` 类因果夸大

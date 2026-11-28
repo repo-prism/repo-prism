@@ -25,13 +25,13 @@ try {
   root = path.dirname(require.resolve(pkg + "/package.json"));
 } catch {
   console.error("Missing platform package " + pkg + ".");
-  console.error("Reinstall with: npx -y repoprism-mcp");
+  console.error("Reinstall with: npx -y @repoprism/mcp");
   process.exit(1);
 }
 const bin = path.join(root, "bin", binName);
 if (!existsSync(bin)) {
   console.error("Binary missing: " + bin);
-  console.error("Reinstall with: npx -y repoprism-mcp");
+  console.error("Reinstall with: npx -y @repoprism/mcp");
   process.exit(1);
 }
 const r = spawnSync(bin, [], { stdio: "inherit" });

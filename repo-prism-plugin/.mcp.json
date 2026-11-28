@@ -2,7 +2,7 @@
   "mcpServers": {
     "repoprism": {
       "command": "npx",
-      "args": ["-y", "repoprism-mcp"]
+      "args": ["-y", "@repoprism/mcp"]
     }
   }
 }

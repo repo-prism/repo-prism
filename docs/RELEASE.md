@@ -120,10 +120,10 @@ draft release 人工验收通过后，再到 Actions 页手动触发 `npm-publis
 1. 确认 Secrets 中有 `NPM_TOKEN`（npm automation token，具 publish 权限）
 2. 输入本次版本号（须与八处声明一致）与产出二进制的 release run id
 3. 工作流会下载 4 个 MCP 二进制 artifact → 组装平台包 → 先发 4 个平台包 → 再发主包
-4. 验证：`npm view repoprism-mcp dist-tags.latest` 与干净容器 `npx -y repoprism-mcp` 握手返回 7 tools
+4. 验证：`npm view @repoprism/mcp dist-tags.latest` 与干净容器 `npx -y @repoprism/mcp` 握手返回 7 tools
 
 > npm 一旦 publish 立即生效且不可覆盖，所以这道手动闸门不能省。
-> 发错版本用 `npm deprecate repoprism-mcp@<ver> "use <next>"`，**不要 unpublish**。
+> 发错版本用 `npm deprecate @repoprism/mcp@<ver> "use <next>"`，**不要 unpublish**。
 > 详见 `.github/workflows/npm-publish.yml` 顶部注释。
 
 ## 7. 发布后

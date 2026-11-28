@@ -4,7 +4,7 @@
 > 一个 100% 本地、只读的仓库智能工具，在 AI Agent 动你的代码之前，把变更风险摆到它面前。
 
 ```bash
-npx -y repoprism-mcp
+npx -y @repoprism/mcp
 ```
 
 一个命令启动 MCP Server，无需克隆、无需编译、无需 API Key，也不会把代码发送到任何地方。
@@ -22,7 +22,7 @@ MCP 工具都要求传 `path`（仓库绝对路径）。下面配置只负责拉
   "mcpServers": {
     "repoprism": {
       "command": "npx",
-      "args": ["-y", "repoprism-mcp"]
+      "args": ["-y", "@repoprism/mcp"]
     }
   }
 }
@@ -37,7 +37,7 @@ MCP 工具都要求传 `path`（仓库绝对路径）。下面配置只负责拉
   "mcpServers": {
     "repoprism": {
       "command": "npx",
-      "args": ["-y", "repoprism-mcp"]
+      "args": ["-y", "@repoprism/mcp"]
     }
   }
 }
@@ -45,14 +45,14 @@ MCP 工具都要求传 `path`（仓库绝对路径）。下面配置只负责拉
 
 ### Claude Code
 
-项目根目录 `.mcp.json`，或 `claude mcp add repoprism -- npx -y repoprism-mcp`：
+项目根目录 `.mcp.json`，或 `claude mcp add repoprism -- npx -y @repoprism/mcp`：
 
 ```json
 {
   "mcpServers": {
     "repoprism": {
       "command": "npx",
-      "args": ["-y", "repoprism-mcp"]
+      "args": ["-y", "@repoprism/mcp"]
     }
   }
 }
@@ -204,7 +204,7 @@ pnpm release:dry
 当前版本 **0.5.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
 版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
-npm 安装入口 `repoprism-mcp` 由 [`.github/workflows/npm-publish.yml`](.github/workflows/npm-publish.yml)
+npm 安装入口 `@repoprism/mcp` 由 [`.github/workflows/npm-publish.yml`](.github/workflows/npm-publish.yml)
 在人工确认 draft release 后手动发布：先发 4 个平台包，再发主包。
 
 ## 文档地图

@@ -8,7 +8,7 @@ name: Publish npm packages
 # 前置条件：
 #   1. 仓库 Secrets 中有 NPM_TOKEN —— 必须是 granular access token 且同时满足：
 #      - 创建时勾选 "Bypass two-factor authentication"（否则 publish 触发 EOTP，CI 无法交互输入 OTP）
-#      - Packages and scopes 权限为 "Read and write (publish and stage)"，覆盖 repoprism-mcp 与 @repoprism/*
+#      - Packages and scopes 权限为 "Read and write (publish and stage)"，覆盖 @repoprism/mcp 与 @repoprism/*
 #      注：npm 已不再提供旧版 "Automation Token" 分类；未勾 bypass 2FA 的 token 会在 publish 时报错 EOTP。
 #      更安全的替代方案：npm Trusted Publishing (OIDC)，见 docs/landing-runbook.md。
 #   2. 对应 tag 的 release.yml 已跑完，4 个 mcp-* artifact 仍在其保留期内
@@ -181,7 +181,7 @@ jobs:
               if echo "$out" | grep -q 'EOTP'; then
                 echo "::error::npm publish 被 2FA OTP 拦截（EOTP）——CI 无法交互输入 OTP。"
                 echo "::error::修复：npmjs.com → Access Tokens 重新生成 granular token，勾选 'Bypass two-factor authentication'，"
-                echo "::error::权限选 'Read and write (publish and stage)' 并覆盖 repoprism-mcp 与 @repoprism/* scope，更新 Secret NPM_TOKEN 后重跑。"
+                echo "::error::权限选 'Read and write (publish and stage)' 并覆盖 @repoprism/mcp 与 @repoprism/* scope，更新 Secret NPM_TOKEN 后重跑。"
                 echo "::error::或改用 npm Trusted Publishing (OIDC)，见 docs/landing-runbook.md。"
               fi
               exit 1
@@ -198,11 +198,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if npm view "repoprism-mcp@$VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "SKIP repoprism-mcp@$VERSION (already published)"
+          if npm view "@repoprism/mcp@$VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "SKIP @repoprism/mcp@$VERSION (already published)"
             exit 0
           fi
-          echo "publishing repoprism-mcp (from ./npm/launcher)"
+          echo "publishing @repoprism/mcp (from ./npm/launcher)"
           if ! out=$(cd npm/launcher && npm publish --access public 2>&1); then
             echo "$out"
             if echo "$out" | grep -q 'EOTP'; then
@@ -218,5 +218,5 @@ jobs:
       - name: Verify published package resolves
         run: |
           set -euo pipefail
-          echo "published repoprism-mcp@${{ inputs.version }}"
-          npm view "repoprism-mcp@${{ inputs.version }}" version dist.tarball
+          echo "published @repoprism/mcp@${{ inputs.version }}"
+          npm view "@repoprism/mcp@${{ inputs.version }}" version dist.tarball
