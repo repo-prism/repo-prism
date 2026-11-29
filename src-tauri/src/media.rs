@@ -278,10 +278,13 @@ mod tests {
 
     #[test]
     fn file_url_encodes_special_characters() {
-        let url = file_url(&PathBuf::from("/tmp/repo prism/a#b.mp4")).expect("file url");
-        assert!(url.starts_with("file:///tmp/"));
-        assert!(url.contains("repo%20prism"));
-        assert!(url.contains("a%23b.mp4"));
+        // 用系统临时目录作基准，保证在 Windows 上也是绝对路径（盘符 + 反斜杠）。
+        // 只断言与平台无关的部分：scheme、空格与 # 的百分号编码。
+        let path = std::env::temp_dir().join("repo prism").join("a#b.mp4");
+        let url = file_url(&path).expect("file url");
+        assert!(url.starts_with("file://"), "url={url}");
+        assert!(url.contains("repo%20prism"), "url={url}");
+        assert!(url.contains("a%23b.mp4"), "url={url}");
     }
 
     #[test]
