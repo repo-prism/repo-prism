@@ -595,6 +595,20 @@ body,
   border-radius: 4px;
   background: repeating-conic-gradient(#1f2735 0% 25%, #182031 0% 50%) 50% / 16px 16px;
 }
+/* 媒体播放（TASK-025）：只在用户点播放后出现，字节经 asset:// 读临时文件 */
+.media-player {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.media-frame {
+  width: 100%;
+  max-height: 320px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
 /* 文本与转储一律走等宽 + 文本节点：不解析任何来自仓库的标记 */
 .preview-text,
 .preview-hex {

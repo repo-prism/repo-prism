@@ -13,11 +13,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# protocol-asset: TASK-025 的音视频播放要把临时文件交给 webview，
+# 按文件动态授权 asset:// scope（不开放整个临时目录）。
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 句柄目录名用 SHA-256；file:// URL 用 Url 做百分号编码（中文/空格/#）。
+sha2 = "0.10"
+url = "2"
 # 定位用户配置目录，用于持久化 AI 设置（TASK-013）。
 dirs = "5"
 repo-prism-core = { path = "../crates/repo-prism-core" }

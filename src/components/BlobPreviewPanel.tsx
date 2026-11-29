@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { type BlobPreview, getBlobPreview } from "../lib/api";
+import { type BlobPreview, getBlobPreview, type MediaStreamResult, streamBlob } from "../lib/api";
 import { formatBytes } from "../lib/format";
+import { mediaKindForPath } from "../lib/media";
 import type { Target } from "../lib/preview";
 import { blobDataUrl, kindLabel, previewNotice } from "../lib/preview";
 
@@ -99,11 +100,29 @@ export function BlobPreviewPanel({ repoPath, path, before, after, onClose }: Pro
 
           {both ? (
             <div className="preview-pair">
-              <BlobFigure label="旧" preview={beforeView} />
-              <BlobFigure label="新" preview={afterView} />
+              <BlobFigure
+                label="旧"
+                preview={beforeView}
+                repoPath={repoPath}
+                rev={beforeRev}
+                filePath={beforePath}
+              />
+              <BlobFigure
+                label="新"
+                preview={afterView}
+                repoPath={repoPath}
+                rev={afterRev}
+                filePath={afterPath}
+              />
             </div>
           ) : (
-            <BlobFigure label={beforeView ? "旧" : "新"} preview={shown} />
+            <BlobFigure
+              label={beforeView ? "旧" : "新"}
+              preview={shown}
+              repoPath={repoPath}
+              rev={beforeView ? beforeRev : afterRev}
+              filePath={beforeView ? beforePath : afterPath}
+            />
           )}
         </>
       )}
@@ -112,19 +131,109 @@ export function BlobPreviewPanel({ repoPath, path, before, after, onClose }: Pro
 }
 
 /** 一个版本的内容。图片用 `<img>`，文本与转储用 `<pre>`（文本节点，不解析标记）。 */
-function BlobFigure({ label, preview }: { label: string; preview: BlobPreview | null }) {
+function BlobFigure({
+  label,
+  preview,
+  repoPath,
+  rev,
+  filePath,
+}: {
+  label: string;
+  preview: BlobPreview | null;
+  repoPath: string;
+  rev: string | null;
+  filePath: string | null;
+}) {
   if (!preview) return null;
   const url = blobDataUrl(preview);
+  const playable =
+    rev !== null && filePath !== null && preview.kind.kind !== "lfs_pointer"
+      ? mediaKindForPath(filePath)
+      : null;
 
   return (
     <figure className="preview-figure">
       <figcaption>{label}</figcaption>
       {url && <img src={url} alt={`${label} 版本`} />}
       {preview.text !== null && <pre className="preview-text">{preview.text}</pre>}
-      {preview.hex !== null && <pre className="preview-hex">{preview.hex}</pre>}
-      {!url && preview.text === null && preview.hex === null && (
+      {preview.hex !== null && !playable && <pre className="preview-hex">{preview.hex}</pre>}
+      {playable && rev && filePath && (
+        <MediaPlayer repoPath={repoPath} rev={rev} filePath={filePath} kind={playable} />
+      )}
+      {!url && preview.text === null && preview.hex === null && !playable && (
         <div className="preview-note">这一版没有可显示的内容</div>
       )}
     </figure>
+  );
+}
+
+/**
+ * 音视频按需播放（TASK-025 / ADR-004）。
+ *
+ * **必须点一下才准备**：`stream_blob` 会起子进程并把内容写进系统临时目录，
+ * 绝不跟着提交详情自动发生。媒体字节不进 IPC，webview 通过 asset:// 直接读临时文件。
+ */
+function MediaPlayer({
+  repoPath,
+  rev,
+  filePath,
+  kind,
+}: {
+  repoPath: string;
+  rev: string;
+  filePath: string;
+  kind: "video" | "audio";
+}) {
+  const [result, setResult] = useState<MediaStreamResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function prepare() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await streamBlob(repoPath, rev, filePath));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="media-player">
+      <button type="button" className="ghost" onClick={prepare} disabled={busy}>
+        {busy
+          ? "准备中…"
+          : result?.status === "ready"
+            ? "重新载入"
+            : kind === "video"
+              ? "播放视频"
+              : "播放音频"}
+      </button>
+      {error && <div className="preview-note error">{error}</div>}
+      {result?.status === "too_large" && (
+        <div className="preview-note">
+          这个文件超过 {formatBytes(result.limit)}，内容没有被读取，因此无法播放（只取了大小：
+          {formatBytes(result.size)}）。
+        </div>
+      )}
+      {result?.status === "ready" && result.assetUrl && (
+        <>
+          {kind === "video" ? (
+            <video className="media-frame" controls preload="metadata" src={result.assetUrl}>
+              <track kind="captions" />
+            </video>
+          ) : (
+            <audio className="media-frame" controls preload="metadata" src={result.assetUrl}>
+              <track kind="captions" />
+            </audio>
+          )}
+          <div className="preview-note" title={result.fileUrl ?? undefined}>
+            临时文件位于系统临时目录，仓库未被修改；切换仓库或退出时自动清理。
+          </div>
+        </>
+      )}
+    </div>
   );
 }

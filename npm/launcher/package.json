@@ -1,6 +1,6 @@
 {
   "name": "@repoprism/mcp",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A 100% local, read-only MCP server for repository intelligence",
   "license": "MIT",
   "repository": {
@@ -26,9 +26,9 @@
     "launcher.js"
   ],
   "optionalDependencies": {
-    "@repoprism/mcp-linux-x64": "0.6.0",
-    "@repoprism/mcp-darwin-x64": "0.6.0",
-    "@repoprism/mcp-darwin-arm64": "0.6.0",
-    "@repoprism/mcp-win32-x64": "0.6.0"
+    "@repoprism/mcp-linux-x64": "0.7.0",
+    "@repoprism/mcp-darwin-x64": "0.7.0",
+    "@repoprism/mcp-darwin-arm64": "0.7.0",
+    "@repoprism/mcp-win32-x64": "0.7.0"
   }
 }

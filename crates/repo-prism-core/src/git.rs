@@ -3,9 +3,11 @@ use crate::model::*;
 use anyhow::{Context, Result};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::fs::File;
 use std::hash::{Hash, Hasher};
+use std::io::copy as io_copy;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -48,6 +50,35 @@ const REF_FINGERPRINT_BUDGET: usize = 4 * 1024 * 1024;
 /// 对外可见（P-11）：CLI 与 MCP 在输出里要报「上限是多少」，
 /// 各处硬编码一份 `4 MiB` 就会和这里悄悄分叉。
 pub const MAX_PREVIEW_BYTES: u64 = 4 * 1024 * 1024;
+
+/// **媒体写出**上限（TASK-025 / ADR-004）：超限只报大小，一个字节都不读。
+///
+/// 与 [`MAX_PREVIEW_BYTES`] 是两个预算，守的也是两种资源：预览把内容读进内存再
+/// 经 IPC 送给前端，所以卡在 4 MiB；媒体走流式写盘，不占大块内存，上限可以更高。
+/// 但「先看大小、再决定读不读」的语义两者完全一致。
+pub const MEDIA_CAP_BYTES: u64 = 50 * 1024 * 1024;
+
+/// `write_blob_to` 的两种结局。把「没读」做成一个变体而不是布尔字段，
+/// 调用方就没法在超限时不小心拿它当空文件播放。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlobWrite {
+    /// 已写出，`size` 是 blob 的真实字节数。
+    Written { size: u64 },
+    /// 超过上限：没有读内容，也没有创建目标文件。
+    TooLarge { size: u64 },
+}
+
+impl BlobWrite {
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Written { size } | Self::TooLarge { size } => *size,
+        }
+    }
+
+    pub fn too_large(&self) -> bool {
+        matches!(self, Self::TooLarge { .. })
+    }
+}
 
 /// **文本呈现**上限。超出即 `truncated`（落在字符边界上）。
 const MAX_PREVIEW_TEXT_BYTES: usize = 256 * 1024;
@@ -584,6 +615,73 @@ impl Git {
             }
         }
         Ok(preview)
+    }
+
+    /// 把一个 blob **流式写出**到指定文件（TASK-025 / ADR-004）。
+    ///
+    /// 先看大小（`cat-file -s`，1 次子进程）：超过 `cap` 就返回
+    /// [`BlobWrite::TooLarge`]，**第二次子进程不启动、目标文件也不创建**。
+    /// 在阈值内才起第二次 `cat-file blob`，把 stdout 按 8 KiB 块写进 `target`，
+    /// 不把内容攒在内存里，也不经 IPC 传字节。
+    ///
+    /// `target` 由调用方决定（桌面端传系统临时目录）；本方法不做任何路径推断，
+    /// 因此它既不知道、也不写入被观察的仓库。失败时会删掉刚创建的不完整文件，
+    /// 不留半截内容给播放器。
+    ///
+    /// spawn 契约：阈值内恰好 2 次，超限恰好 1 次 —— 与 `blob_preview()` 同形，
+    /// 只是把第二次的字节写进文件而不是 `Vec<u8>`。
+    pub fn write_blob_to(
+        &self,
+        rev: &str,
+        path: &str,
+        target: &Path,
+        cap: u64,
+    ) -> Result<BlobWrite> {
+        let spec = blob_spec(rev, path)?;
+        let Some(size) = self
+            .run(&["cat-file", "-s", "--", &spec])?
+            .and_then(|text| text.trim().parse::<u64>().ok())
+        else {
+            anyhow::bail!("{spec} 在这个仓库里不存在（版本或路径不对）");
+        };
+
+        if size > cap {
+            return Ok(BlobWrite::TooLarge { size });
+        }
+
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(&self.repo)
+            .args(["cat-file", "blob", "--", &spec])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("failed to stream git object {spec}"))?;
+        self.spawns.fetch_add(1, Ordering::Relaxed);
+
+        let copied = (|| -> Result<()> {
+            let mut stdout = child.stdout.take().context("git stdout was not piped")?;
+            let mut file = File::create(target)
+                .with_context(|| format!("cannot create {}", target.display()))?;
+            io_copy(&mut stdout, &mut file).context("failed to write blob bytes")?;
+            Ok(())
+        })();
+
+        // 即使复制中途失败也必须 wait，避免留下僵尸子进程。
+        let output = child
+            .wait_with_output()
+            .context("failed to wait for git cat-file")?;
+        if let Err(err) = copied {
+            let _ = std::fs::remove_file(target);
+            return Err(err);
+        }
+        if !output.status.success() {
+            let _ = std::fs::remove_file(target);
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            anyhow::bail!("无法写出 {spec}：{detail}");
+        }
+        Ok(BlobWrite::Written { size })
     }
 
     /// 只读执行 Git 命令，**返回原始字节**。返回 `None` 表示命令失败但不致命。

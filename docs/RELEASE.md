@@ -17,7 +17,7 @@
 版本号**只改这一处**，其余全是生成物或校验对象。
 
 ```bash
-# 1) 编辑 project.config.json 的 version（例如 0.6.0 -> 0.7.0）
+# 1) 编辑 project.config.json 的 version（例如 0.7.0 -> 0.8.0）
 # 2) 一条命令回写全部 manifest（13 处版本声明 + Cargo.lock 4 成员）
 pnpm sync:version
 # 3) 校验对齐 + tag 一致性

@@ -1,6 +1,6 @@
 # ADR-004: 音视频播放的只读边界
 
-- **状态**：已接受（边界定义；TASK-025 的实现排期在最后）
+- **状态**：已接受并**已实现**（TASK-025，v0.7.0；边界定义 → 落地完成）
 - **日期**：2026-11-29
 - **决策者**：项目主导
 - **关联**：`SPEC.md` US-3、`TASKS/patch/P-10-blob-preview.md`（先量后读边界的来源）、
@@ -52,8 +52,23 @@ US-3 的「音视频播放（`<video>` / `<audio>`）」在 SPEC 里标 `[待实
 
 ## 边界表（本 ADR 的不可让渡项）
 
-- [ ] 不把媒体字节读进内存（必须流式写文件）
-- [ ] 临时文件不落在被查看的仓库内
-- [ ] 不用 base64 + 抬高预览上限的方案
-- [ ] CLI / MCP 不暴露 `stream_blob`
-- [ ] 用完即删有自动化断言
+- [x] 不把媒体字节读进内存（`std::io::copy` 按块从 git stdout 写到文件）
+- [x] 临时文件不落在被查看的仓库内（`temp_dir()/repoprism-media-<sha256>/<basename>`）
+- [x] 不用 base64 + 抬高预览上限的方案（`MAX_PREVIEW_BYTES` 仍是 4 MiB）
+- [x] CLI / MCP 不暴露 `stream_blob`（只在 Tauri `generate_handler!` 注册）
+- [x] 用完即删有自动化断言（`media.rs` 生命周期单测 + core 超限反证测试）
+
+## 实现记录（v0.7.0）
+
+| 位置 | 落点 |
+|------|------|
+| `crates/repo-prism-core/src/git.rs` | `MEDIA_CAP_BYTES = 50 MiB`、`BlobWrite`、`Git::write_blob_to()`：`-s` 后按块流式写盘，超限恰好 1 次子进程且不建文件 |
+| `src-tauri/src/media.rs` | 扩展名分类、SHA-256 句柄、basename 净化、file URL 编码、`MediaCache` 生命周期（删旧 / 按仓库清 / 退出清） |
+| `src-tauri/src/lib.rs` | `stream_blob` 命令：按文件动态授予 / 撤销 asset protocol scope；`close_repo` 与 `RunEvent::Exit` 清理 |
+| `src-tauri/tauri.conf.json` | `app.security.assetProtocol.enable = true`（scope 初始为空，全部运行时逐个授予） |
+| `src/lib/media.ts` / `BlobPreviewPanel.tsx` | 线格式严格解析；点「播放」才调用，超限显示「没有读取内容」 |
+
+**验收出口**：`tests/media.rs` 用 ffmpeg 生成 1 秒 mpeg4 视频提交进临时仓库，
+流式写出后由 ffprobe 确认为真实视频流；断言写出期间 `git status` 为空、超限只起
+1 次子进程且目录不存在；`read-only-guard.sh` 全过。webview 内的实际解码需人工演示
+（步骤见 `docs/EXPANSION-USER-MANUAL.md`），CI 不依赖 GUI 与本机解码器。

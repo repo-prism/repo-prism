@@ -1,12 +1,15 @@
 use repo_prism_core::{
-    build_commit_prompt, classify_input_path, git_runtime, BlameEntry, BlobPreview, ChangeAnalysis,
-    CommitDetail, CommitInfo, Diff, Git, Hotspot, LineStats, OllamaConfig, OllamaSummarizer,
-    PathProbe, RemoteInfo, RepoSet, RepoSnapshot, Summarizer, WorkspaceInfo, DEFAULT_ENDPOINT,
-    DEFAULT_MODEL, DEFAULT_TIMEOUT_SECS, MIN_GIT_VERSION,
+    build_commit_prompt, classify_input_path, git_runtime, BlameEntry, BlobPreview, BlobWrite,
+    ChangeAnalysis, CommitDetail, CommitInfo, Diff, Git, Hotspot, LineStats, OllamaConfig,
+    OllamaSummarizer, PathProbe, RemoteInfo, RepoSet, RepoSnapshot, Summarizer, WorkspaceInfo,
+    DEFAULT_ENDPOINT, DEFAULT_MODEL, DEFAULT_TIMEOUT_SECS, MEDIA_CAP_BYTES, MIN_GIT_VERSION,
 };
+use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::State;
+use tauri::{AppHandle, Manager, RunEvent, State};
+
+mod media;
 
 // ---------------------------------------------------------------------------
 // 只读仓库命令
@@ -134,6 +137,7 @@ fn get_diagnostics(state: State<'_, AppState>) -> serde_json::Value {
         "arch": std::env::consts::ARCH,
         "openRepos": state.repos.len(),
         "repoCap": state.repos.cap(),
+        "mediaFiles": state.media.len(),
     })
 }
 
@@ -152,9 +156,25 @@ fn list_open_repos(state: State<'_, AppState>) -> Vec<String> {
 }
 
 /// 关掉一个仓库的会话。返回是否确实关掉了一个。
+///
+/// 同时清掉该仓库的媒体临时文件（ADR-004「切换仓库即清理」），并撤销
+/// asset protocol 对那些文件的逐个授权。
 #[tauri::command]
-fn close_repo(path: String, state: State<'_, AppState>) -> bool {
-    state.repos.close(&path)
+fn close_repo(path: String, state: State<'_, AppState>, app: AppHandle) -> bool {
+    let root = state
+        .repos
+        .open(&path)
+        .ok()
+        .map(|git| git.path().to_path_buf());
+    let closed = state.repos.close(&path);
+    let mut files = state.media.clear_for_repo(std::path::Path::new(&path));
+    if let Some(root) = root {
+        files.extend(state.media.clear_for_repo(&root));
+    }
+    for file in files {
+        let _ = app.asset_protocol_scope().forbid_file(&file);
+    }
+    closed
 }
 
 #[tauri::command]
@@ -230,6 +250,116 @@ fn get_blob_preview(
     state: State<'_, AppState>,
 ) -> Result<BlobPreview, String> {
     with_git(&state, &path, |git| git.blob_preview(&rev, &file_path))
+}
+
+/// 音视频播放的返回值（TASK-025 / ADR-004）。
+///
+/// `ready` 时前端拿到 `fileUrl`（给 ADR 描述的路径）与 `assetUrl`
+/// （webview 真正加载的地址）；`too_large` 时没有 URL，只有真实大小。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MediaStreamResult {
+    status: &'static str,
+    size: u64,
+    limit: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asset_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<media::MediaKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mime: Option<String>,
+}
+
+/// 把一个音视频 blob 流式写到**系统临时目录**，返回可播放的本地 URL。
+///
+/// 这是全项目唯一会创建文件的命令。它写的是 `temp_dir()` 下的独立目录，
+/// 永不写进被观察的仓库；大小闸门在 core 里先量后读，超限连文件都不建。
+/// CLI / MCP 不注册、不转发这条命令（ADR-004 的硬边界）。
+#[tauri::command]
+fn stream_blob(
+    path: String,
+    rev: String,
+    file: String,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<MediaStreamResult, String> {
+    let kind = media::classify_media(&file)
+        .ok_or_else(|| "这个文件的扩展名不是可播放的音视频格式".to_string())?;
+    let mime = kind.mime(&file).to_string();
+
+    // 同一句柄的两次请求排队：删旧 → 量大小 → 写盘 → 入账不能被打断。
+    let _gate = state.media.gate();
+    let key = media::cache_key(&rev, &file);
+    if let Some(old) = state.media.evict(&key) {
+        let _ = app.asset_protocol_scope().forbid_file(&old);
+    }
+
+    let dir = std::env::temp_dir().join(format!("{}{}", media::MEDIA_DIR_PREFIX, key));
+    let target = dir.join(media::safe_name(&file));
+    let git = state
+        .repos
+        .open(&path)
+        .map_err(|e| format!("打开仓库失败：{e}"))?;
+
+    let written = git.write_blob_to(&rev, &file, &target, MEDIA_CAP_BYTES);
+    let written = match written {
+        Ok(value) => value,
+        Err(err) => {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(err.to_string());
+        }
+    };
+
+    let size = written.size();
+    if matches!(written, BlobWrite::TooLarge { .. }) {
+        // 超限反证：目录都不该留下。
+        let _ = fs::remove_dir_all(&dir);
+        return Ok(MediaStreamResult {
+            status: "too_large",
+            size,
+            limit: MEDIA_CAP_BYTES,
+            file_url: None,
+            asset_url: None,
+            kind: None,
+            mime: None,
+        });
+    }
+
+    app.asset_protocol_scope()
+        .allow_file(&target)
+        .map_err(|e| format!("无法授权本地媒体文件：{e}"))?;
+    let file_url = media::file_url(&target)
+        .ok_or_else(|| "无法把这个临时文件转换成 file:// 地址".to_string())?;
+    // 前端用 convertFileSrc 生成同样的 asset:// 地址；这里也返回一份，
+    // 便于诊断面板与手册直接核对两端是否一致。
+    let asset_url = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口，无法生成媒体地址".to_string())?
+        .convert_file_src(&target, None)
+        .map_err(|e| e.to_string())?;
+
+    state.media.remember(media::MediaEntry {
+        key,
+        repo: PathBuf::from(&path),
+        repo_root: git.path().to_path_buf(),
+        rev: rev.clone(),
+        file: file.clone(),
+        dir,
+        path: target,
+        size,
+    });
+
+    Ok(MediaStreamResult {
+        status: "ready",
+        size,
+        limit: MEDIA_CAP_BYTES,
+        file_url: Some(file_url),
+        asset_url: Some(asset_url),
+        kind: Some(kind),
+        mime: Some(mime),
+    })
 }
 
 /// 工作树与 stash 列表（US-1，补丁 P-09）。
@@ -317,6 +447,8 @@ struct AppState {
     /// `RepoSet` 自身已经是 `Send + Sync`（内部一把锁），包一层只是为了让
     /// 命令里拿到的是引用而不是克隆。
     repos: Arc<RepoSet>,
+    /// 媒体临时文件的生命周期账本（ADR-004）。
+    media: Arc<media::MediaCache>,
 }
 
 impl Default for AppState {
@@ -324,6 +456,7 @@ impl Default for AppState {
         Self {
             ai: Mutex::new(load_settings()),
             repos: Arc::new(RepoSet::with_default_cap()),
+            media: Arc::new(media::MediaCache::new()),
         }
     }
 }
@@ -436,7 +569,7 @@ fn summarize_commit(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
@@ -454,6 +587,7 @@ pub fn run() {
             get_blame,
             get_hotspots,
             get_blob_preview,
+            stream_blob,
             list_open_repos,
             close_repo,
             get_ai_settings,
@@ -462,6 +596,17 @@ pub fn run() {
             summarize_changes,
             summarize_commit
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    // 进程退出 / 最后一个窗口关闭时清空媒体临时文件，并逐个撤销 asset scope。
+    // 只删本应用登记的目录（ADR-004），不碰用户仓库里的任何文件。
+    app.run(|app, event| {
+        if matches!(event, RunEvent::Exit) {
+            let files = app.state::<AppState>().media.clear_all();
+            for file in files {
+                let _ = app.asset_protocol_scope().forbid_file(&file);
+            }
+        }
+    });
 }

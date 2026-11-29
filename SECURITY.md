@@ -31,6 +31,12 @@ US-3 的内容预览（P-10）是唯一会读 blob 字节的路径，它把这�
 - **识别 LFS 指针**：以 `version https://git-lfs.github.com/spec/v1` 开头的纯文本
   一律按指针处理（实测 130 字节），只展示其中的 object id 与 size 并标注「未下载」。
 
+**媒体播放（TASK-025 / ADR-004）是唯一的写文件路径，但写的不在仓库里**：
+`stream_blob` 先量大小，超过 50 MiB 就不读也不建文件；阈值内把字节流式写到
+`temp_dir()/repoprism-media-<sha256>/<basename>`，再对**那一个文件**临时授予 asset
+protocol scope。重播、切仓库、退出都会删文件并撤销授权。CLI / MCP 不注册这条命令，
+`MAX_PREVIEW_BYTES` 也没有为了播放而抬高 —— 所以上面「先量后读」的论证仍然成立。
+
 ### 威胁 3：恶意 diff 注入 UI
 **场景**：diff 内容包含 HTML/JS，在 UI 中渲染时执行。
 **应对**：所有 diff 内容都以**文本节点**写入 DOM（`code` / `span` 的 children），

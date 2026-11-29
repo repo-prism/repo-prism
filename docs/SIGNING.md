@@ -112,8 +112,8 @@ APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
 ```bash
 # 本地（Mac）
 codesign --verify --deep --strict --verbose=2 repoprism-app.app
-spctl -a -vv -t install repoprism-app_0.6.0_x64.dmg
-xcrun stapler validate repoprism-app_0.6.0_x64.dmg       # 公证 stapler 回订
+spctl -a -vv -t install repoprism-app_0.7.0_x64.dmg
+xcrun stapler validate repoprism-app_0.7.0_x64.dmg       # 公证 stapler 回订
 # 确认最低版本仍是 10.15（签名不应改变 minos）
 bash scripts/check-macos-minos.sh <binary> 10.15
 ```
@@ -200,7 +200,7 @@ keys:
 ### 3.5 验证
 
 ```
-signtool verify /pa /v repoprism-app_0.6.0_x64-setup.exe
+signtool verify /pa /v repoprism-app_0.7.0_x64-setup.exe
 ```
 
 - 在干净 Windows（未装过本应用）双击 exe，确认无 SmartScreen「已保护你的电脑」；若仍出现，提交微软人工审核。
@@ -234,7 +234,7 @@ signtool verify /pa /v repoprism-app_0.6.0_x64-setup.exe
 | P0（现在可做，零成本） | 补全安装放行文档；macOS ad-hoc 签名；Windows 提交微软审核 | 无 | 警告说明清晰，部分场景可打开 |
 | P1a（macOS 正式签名） | 购买 Apple Developer → 创建 Developer ID → 配置 secrets → 改 workflow + tauri.conf → 两腿签名公证 | $99 + 一台 Mac + 本人操作 | macOS 无「无法验证开发者」 |
 | P1b（Windows 正式签名） | 购买 OV 证书 → 选方案 A/B → 配置 secrets + tauri.conf → CI 签名 | 证书费用 + Azure（若选 B） | exe/msi 带有效数字签名 |
-| P2（收尾） | draft 转正式发布；提交微软人工审核；验证干净机器；更新 README/RELEASE.md | P1 完成 | 全平台无警告的正式 0.6.0（或后续版本） |
+| P2（收尾） | draft 转正式发布；提交微软人工审核；验证干净机器；更新 README/RELEASE.md | P1 完成 | 全平台无警告的正式 0.7.0（或后续版本） |
 
 > 建议顺序：先 P1a 再 P1b —— macOS 的公证验证链更明确，且 impact 最大的 Apple Silicon 用户优先覆盖。
 

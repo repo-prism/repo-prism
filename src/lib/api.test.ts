@@ -15,7 +15,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import analysisContract from "../../contracts/analysis.json";
 import snapshotContract from "../../contracts/snapshot.json";
 import workspaceContract from "../../contracts/workspace.json";
-import { analyzeChanges, getBlame, getDiff, getHotspots, getWorkspace, inspectRepo } from "./api";
+import {
+  analyzeChanges,
+  getBlame,
+  getDiff,
+  getHotspots,
+  getWorkspace,
+  inspectRepo,
+  streamBlob,
+} from "./api";
 import { WireContractError } from "./wireContract";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -119,5 +127,30 @@ describe("按需命令入口的接线", () => {
     mockedInvoke.mockResolvedValueOnce(emptyDiff);
     await getDiff("/repo");
     expect(mockedInvoke).toHaveBeenCalledWith("get_diff", { path: "/repo", from: null, to: null });
+  });
+
+  it("streamBlob 转发 path/rev/file 并校验播放地址", async () => {
+    mockedInvoke.mockResolvedValueOnce({
+      status: "ready",
+      size: 12,
+      limit: 52428800,
+      assetUrl: "asset://localhost/clip.mp4",
+      kind: "video",
+      mime: "video/mp4",
+    });
+    await expect(streamBlob("/repo", "HEAD", "clip.mp4")).resolves.toMatchObject({
+      status: "ready",
+      assetUrl: "asset://localhost/clip.mp4",
+    });
+    expect(mockedInvoke).toHaveBeenCalledWith("stream_blob", {
+      path: "/repo",
+      rev: "HEAD",
+      file: "clip.mp4",
+    });
+  });
+
+  it("streamBlob 收到 ready 却没地址时抛错", async () => {
+    mockedInvoke.mockResolvedValueOnce({ status: "ready", size: 12, limit: 52428800 });
+    await expect(streamBlob("/repo", "HEAD", "clip.mp4")).rejects.toThrow(WireContractError);
   });
 });

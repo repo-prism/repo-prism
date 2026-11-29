@@ -185,7 +185,7 @@ CI runner 无此问题，故未改项目配置。
 |---------|------|
 | US-1 仓库状态（分支 / HEAD / 标签 / 提交图 / 上游计数 / 进行中操作 / worktree / stash） | ✅ 已实现（P-09 补齐最后一条缺口） |
 | US-2 变更分组 + 风险角标 | ✅ 已实现 |
-| US-3 提交详情 + Diff（统一 / 并排，含原始行号，`patch` 原文） | ✅ 已实现（含图片对比与字节预览；**音视频播放**仍 `[待实现]`，理由见 SPEC） |
+| US-3 提交详情 + Diff（统一 / 并排，含原始行号，`patch` 原文） | ✅ 已实现（含图片对比、字节预览与桌面端音视频播放，见 ADR-004） |
 | US-4 CLI（`inspect` / `commits` / `detail` / `blob` / `skill` + schema 信封） | ✅ 已实现（`open --view` **明确延后**，三条前置条件见 `SPEC.md` US-4） |
 | US-5 Agent Skill | ✅ 已实现 |
 | US-6 MCP Server（**6** 个只读工具） | ✅ 已实现（P-11 加 `repoprism_blob`） |
@@ -265,7 +265,8 @@ blob 内容（`FileStat.binary` 只标记不读），所以「只读」这次要
 | 代码签名与 macOS 公证 | 缺 Apple Developer 证书与 Windows 代码签名证书 |
 | 本地 AI 端到端验证 | 本机未安装 Ollama；需 `ollama serve` + 拉一个模型。**我们这一侧的 HTTP 路径已由 P-07 的 stub 覆盖**，剩下的是「真实 Ollama 的响应形状与我们的假设一致」这半 |
 | 产品命名统一 | `src-tauri/tauri.conf.json` 的 `productName` 仍是 `repoprism-app`，与 `RepoPrism` 不一致；`AGENTS.md` 规定命名由人类主导，未擅自改。**v0.2.0 / v0.3.0 两版的安装包与窗口标题用的都是这个名字** |
-| ~~图片 / 字节预览~~ | ✅ P-10 已完成（边界定在 `git cat-file`，先看大小再决定读不读）。剩余「音视频播放」见 SPEC |
+| ~~图片 / 字节预览~~ | ✅ P-10 已完成（边界定在 `git cat-file`，先看大小再决定读不读） |
+| ~~音视频播放~~ | ✅ TASK-025 完成（ADR-004：桌面端临时文件 + 动态 asset scope；CLI/MCP 不暴露） |
 | `commit-graph` 虚拟化的布局耦合 | 虚拟滚动依赖 `.main` / `.main-split` / `.commit-graph` 上的 `min-height: 0`；改这几处布局必须回归虚拟滚动 |
 
 ### 未解决的风险（如实说明）

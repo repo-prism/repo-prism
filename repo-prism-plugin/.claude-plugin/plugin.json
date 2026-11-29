@@ -1,7 +1,7 @@
 {
   "name": "repo-prism",
   "displayName": "RepoPrism - 只读仓库棱镜",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "100% local, read-only Git intelligence for coding agents. Surfaces change risks and commit context before edits and before commits.",
   "author": {
     "name": "RepoPrism Contributors",

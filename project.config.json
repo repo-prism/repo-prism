@@ -1,6 +1,6 @@
 {
   "$comment": "项目元数据唯一真源。改版本/平台/工具链只改这里，然后跑 pnpm sync:version 回写全部 manifest。check-versions 会校验所有下游文件与此处一致，CI 早失败。",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "product": {
     "appName": "repoprism-app",
     "mcpServerName": "repoprism-mcp",

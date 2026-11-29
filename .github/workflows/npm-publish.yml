@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "要发布的版本号（须与仓库内八处版本声明一致，如 0.6.0）"
+        description: "要发布的版本号（须与项目配置真源一致，如 0.7.0）"
         required: true
         type: string
       run_id:

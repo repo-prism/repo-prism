@@ -17,7 +17,7 @@ pub use analysis::{
     ChangeAnalysis, ChangeFacts, ChangeGroup, NoopSummarizer, Risk, RiskCounts, RiskLevel,
     Summarizer,
 };
-pub use git::{Git, MAX_PREVIEW_BYTES};
+pub use git::{BlobWrite, Git, MAX_PREVIEW_BYTES, MEDIA_CAP_BYTES};
 pub use impact::{
     ImpactQuery, ImpactReport, Neighbor, DEFAULT_TOP, DEFAULT_WINDOW, MAX_PATHS, MAX_SAMPLE_SHAS,
     MAX_TOP, MAX_WINDOW,

@@ -127,7 +127,12 @@ RepoPrism 把同一份代码仓库，折射成多种视图：
 「blob 只读预览」指：**先看大小、再决定读不读**（超过 4 MiB 一个字节都不读），
 只用 `git cat-file`（实测不触发 smudge filter、不触发 hook、不联网，绝不写
 `--textconv` / `--filters`），LFS 指针**只识别不下载**，SVG 只经 `<img>` 渲染，
-且**不在 diff 里自动预览** —— 必须点击才读。音视频播放未实现。
+且**不在 diff 里自动预览** —— 必须点击才读。
+
+「音视频播放」是**桌面端独占**能力（TASK-025 / ADR-004）：点「播放」后先把 blob
+流式写到系统临时目录（上限 50 MiB，超限只报大小、一个字节都不读），再由 webview
+通过临时授权的 `asset://` 地址播放；切换仓库或退出时自动清理，仓库不会被修改。
+CLI 与 MCP 不提供这条命令。
 桌面端之外，CLI 的 `repoprism blob` 与 MCP 的 `repoprism_blob` 走的是同一套契约，
 `--size-only` / `size_only` 只报大小、一个字节都不读。
 
@@ -233,7 +238,7 @@ pnpm release:dry
 签名与公证的落地方案（Apple Developer / Developer ID / 公证、Windows OV 证书 / Azure Key Vault 等）
 见 [`docs/SIGNING.md`](docs/SIGNING.md)。
 
-当前版本 **0.6.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
+当前版本 **0.7.0**，发布历史见 [`docs/RELEASE.md`](docs/RELEASE.md)，
 版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 npm 安装入口 `@repoprism/mcp` 由 [`.github/workflows/npm-publish.yml`](.github/workflows/npm-publish.yml)

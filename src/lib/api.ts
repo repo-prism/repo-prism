@@ -3,6 +3,8 @@ import type { ChangeAnalysis } from "./analysis";
 import { parseChangeAnalysis } from "./analysis";
 import type { BlobPreview } from "./blobPreview";
 import { parseBlobPreview } from "./blobPreview";
+import type { MediaStreamResult } from "./media";
+import { parseMediaStream } from "./media";
 import type { ChangeKind, RepoSnapshot } from "./snapshot";
 import { parseRepoSnapshot } from "./snapshot";
 import type { WorkspaceInfo } from "./workspaceInfo";
@@ -204,6 +206,8 @@ export type {
   ImageFormat,
 } from "./blobPreview";
 export { MAX_PREVIEW_BYTES, parseBlobPreview } from "./blobPreview";
+export type { MediaKind, MediaStreamResult } from "./media";
+export { parseMediaStream } from "./media";
 export { WireContractError } from "./wireContract";
 
 /**
@@ -219,6 +223,21 @@ export async function getBlobPreview(
 ): Promise<BlobPreview> {
   const wire = await invoke<unknown>("get_blob_preview", { path, rev, filePath });
   return parseBlobPreview(wire);
+}
+
+/**
+ * 把音视频 blob 流式写到临时文件并取得播放地址（TASK-025 / ADR-004）。
+ *
+ * 只在用户明确点「播放」时调用：它起 1–2 次 Git 子进程并写一个临时文件。
+ * 超限结果没有 URL，调用方必须显示「没有读取内容」而不是播一个空文件。
+ */
+export async function streamBlob(
+  path: string,
+  rev: string,
+  file: string,
+): Promise<MediaStreamResult> {
+  const wire = await invoke<unknown>("stream_blob", { path, rev, file });
+  return parseMediaStream(wire);
 }
 
 export async function inspectRepo(path: string): Promise<RepoSnapshot> {

@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 ### Fixed
 
 - **旧版 Git 打不开仓库**：`Git::open` 原先一次性请求 `rev-parse --path-format=absolute`，该选项从 Git 2.31 才有；旧版把它当未知选项回显到 stdout，污染三行布局解析并报 `not a git repository: --path-format=absolute`。改为只请求三个老版本即支持的查询，相对路径由本地词法规范化补齐；`spawn` 次数仍为 1。新增子进程回归测试（PATH 注入的假 git 拒绝新选项）与布局解析单测。
@@ -21,7 +23,8 @@
 - **MCP 工具 7 → 12**（TASK-021/022/023）：新增 `repoprism_workspace`（worktree/stash/进行中状态）、`repoprism_sessions`（进程内已开仓库）、`repoprism_review_pack`（一次调用编排状态+风险+影响面+提交，带 `max_chars` 预算截断）、`repoprism_blame`（逐行归属）、`repoprism_hotspots`（历史文件热度）。工具数真源 `project.config.json.mcp.toolCount` 同步 7→12，CI 冒烟断言同步。
 - **Blame / 文件热度 / 跨提交 Diff**（TASK-022/023/024）：core 新增 `Git::blame()` 与 `Git::hotspots()`（各恰好 1 次子进程、按需命令、不进快照），CLI 新增 `blame` / `hotspots` 子命令，桌面端新增三个按需面板（逐行归属、文件热度、比较差异）。
 - **UI 接线测试**（P-14）：假 invoke 钉住新增 API 入口的参数转发与字段校验（+5 测试）。
-- **ADR-003 裁决为 A**：PR/MR 视图暂不实现，TASK-020 关闭；US-10 维持 `[待实现]` 属主动决策。新增 ADR-004 媒体临时文件边界（TASK-025 排期最后）。
+- **ADR-003 裁决为 A**：PR/MR 视图暂不实现，TASK-020 关闭；US-10 维持 `[待实现]` 属主动决策。ADR-004 定义媒体临时文件边界。
+- **音视频播放（TASK-025 / ADR-004，桌面端独占）**：core 新增 `MEDIA_CAP_BYTES = 50 MiB` 与 `Git::write_blob_to()`（先量后读、按块流式写盘、超限恰好 1 次子进程且不建文件）；桌面端新增 `stream_blob` 命令，临时文件写在系统临时目录、按文件动态授予 `asset://` scope，重播/切仓库/退出即清理；预览面板只对音视频扩展名显示「播放」，不自动播放。CLI / MCP 不暴露该命令，`MAX_PREVIEW_BYTES` 仍为 4 MiB。验收含 ffmpeg 1 秒视频往返、ffprobe 解码、超限反证与仓库状态未变断言。
 - **版本与增长物料**：Claude Code 插件清单纳入版本真源（13→14 处），plugin.json 0.5.0→0.6.0；`sync-version` 自动同步；需用户本人操作的步骤见 `docs/EXPANSION-USER-MANUAL.md`。
 
 ## [0.6.0] - 2026-11-28

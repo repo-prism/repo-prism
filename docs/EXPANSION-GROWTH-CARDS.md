@@ -12,7 +12,7 @@
 
 ## G-01 代码层已完成的具体项
 
-- `repo-prism-plugin/.claude-plugin/plugin.json` version → 0.6.0
+- `repo-prism-plugin/.claude-plugin/plugin.json` version → 0.7.0
 - `scripts/check-versions.mjs`：plugin.json 纳入版本声明列表（13→14 处），反证有效
 - `scripts/sync-version.mjs`：加 plugin.json 写入点，下次 `sync:version` 自动同步
 

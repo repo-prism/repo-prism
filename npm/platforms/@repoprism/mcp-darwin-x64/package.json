@@ -1,6 +1,6 @@
 {
   "name": "@repoprism/mcp-darwin-x64",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "RepoPrism MCP native binary for darwin-x64 (read-only, local)",
   "license": "MIT",
   "repository": {
