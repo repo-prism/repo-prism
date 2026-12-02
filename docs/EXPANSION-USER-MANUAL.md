@@ -141,6 +141,8 @@ repoprism analyze . --ai          # 触发本地模型摘要（若 CLI 此版本
 
 前置：plugin.json 版本已由我对齐到 0.7.0（并纳入版本真源，14 处一致）。
 
+> **完整上架操作手册见 [`PLUGIN-PUBLISH-MANUAL.md`](PLUGIN-PUBLISH-MANUAL.md)** —— 含自建 marketplace（GitHub 托管，push 即发布）与 Anthropic 官方 directory 两条路线的逐步命令、排错表与验收清单。本节保留概要。
+
 ### 4.1 本地自检
 
 > **进展（2026-11-29）**：`claude plugin validate` 已由用户实机校验通过。下面两个 skill 的会话内验证如尚未做，可继续。

@@ -10,6 +10,10 @@
 
 - **客户端实机联调**：Cursor MCP 联调（12 工具列表 + `repoprism_inspect` 真实调用）与 Claude Code 插件 `claude plugin validate` 均由用户实机校验通过；回填 `docs/integration-matrix.md`、用户手册 §2/§4 与增长卡 G-01。Claude Desktop 与 marketplace 上架仍待用户。
 
+### Added
+
+- **插件上架操作手册**（`docs/PLUGIN-PUBLISH-MANUAL.md`）：覆盖自建 marketplace（GitHub 托管，push 即发布）与 Anthropic directory 两条路线的逐步命令、上架前检查、排错表与验收清单；顺带把 README / demo-script / RELEASE 人工验收中残留的「7 工具」口径统一为 12（`landing-runbook` / `metrics-baseline` 作为历史里程碑记录保留当时数字）。
+
 ## [0.7.0] - 2026-11-29
 
 ### Fixed

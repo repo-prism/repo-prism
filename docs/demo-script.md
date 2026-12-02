@@ -12,8 +12,9 @@ npx -y @repoprism/mcp <<'EOF'
 EOF
 ```
 
-画面要点：`initialize` 返回 `serverInfo.name = repoprism-mcp`、`version = 0.5.0`；
-`tools/list` 列出 7 个工具，最后一行是 `repoprism_impact`。
+画面要点：`initialize` 返回 `serverInfo.name = repoprism-mcp`、`version = 0.7.0`；
+`tools/list` 列出 12 个工具，包含新增的 `repoprism_workspace` / `repoprism_sessions` /
+`repoprism_review_pack` / `repoprism_blame` / `repoprism_hotspots`。
 
 ## 段 2：影响面调用（历史共变）
 

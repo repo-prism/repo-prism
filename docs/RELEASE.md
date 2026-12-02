@@ -133,7 +133,8 @@ React 从未挂载，深色背景（`#0b0f17`）下就是一个**纯黑空窗**�
 1. 下载三个平台的桌面安装包，各装一遍，打开仓库看四个视图是否正常
 2. 下载至少一个 CLI 二进制，`repoprism inspect . --json` 与 `repoprism skill --print` 各跑一次
 3. 下载一个 MCP 二进制，`echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./repoprism-mcp`
-   应列出 **7 个**工具名（含 `repoprism_impact`）
+   应列出 **12 个**工具名（含 `repoprism_impact` 与新增的 `repoprism_workspace` /
+   `repoprism_sessions` / `repoprism_review_pack` / `repoprism_blame` / `repoprism_hotspots`）
 4. 确认 Release 说明与 `CHANGELOG.md` 一致
 
 **v0.4.0 另需看一眼的新能力**：桌面端的多仓库切换条（同时开两个仓库、点标签切换、点 × 关闭后焦点落到相邻标签）、CLI 的 `repoprism blob . --file <路径> --json`、MCP `tools/list` 应列出 **6 个**工具（`repoprism_blob` 是新增的那个）。
@@ -149,7 +150,7 @@ draft release 人工验收通过后，再到 Actions 页手动触发 `npm-publis
 1. 确认 Secrets 中有 `NPM_TOKEN`（npm automation token，具 publish 权限）
 2. 输入本次版本号（须与八处声明一致）与产出二进制的 release run id
 3. 工作流会下载 4 个 MCP 二进制 artifact → 组装平台包 → 先发 4 个平台包 → 再发主包
-4. 验证：`npm view @repoprism/mcp dist-tags.latest` 与干净容器 `npx -y @repoprism/mcp` 握手返回 7 tools
+4. 验证：`npm view @repoprism/mcp dist-tags.latest` 与干净容器 `npx -y @repoprism/mcp` 握手返回 12 tools
 
 > npm 一旦 publish 立即生效且不可覆盖，所以这道手动闸门不能省。
 > 发错版本用 `npm deprecate @repoprism/mcp@<ver> "use <next>"`，**不要 unpublish**。

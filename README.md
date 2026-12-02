@@ -89,7 +89,7 @@ MCP 工具都要求传 `path`（仓库绝对路径）。下面配置只负责拉
 
 > Windows 用户：`args` 是字符串数组，不要写额外转义引号；若系统没有 npx，请先安装 Node.js 18+。
 
-重启客户端后，`tools/list` 返回 7 个只读工具：`repoprism_inspect` / `repoprism_commits` / `repoprism_detail` / `repoprism_analyze` / `repoprism_remote` / `repoprism_blob` / `repoprism_impact`。
+重启客户端后，`tools/list` 返回 12 个只读工具：`repoprism_inspect` / `repoprism_commits` / `repoprism_detail` / `repoprism_analyze` / `repoprism_remote` / `repoprism_blob` / `repoprism_impact` / `repoprism_workspace` / `repoprism_sessions` / `repoprism_review_pack` / `repoprism_blame` / `repoprism_hotspots`。
 
 ## 能力边界（诚实声明）
 
@@ -110,7 +110,7 @@ RepoPrism 把同一份代码仓库，折射成多种视图：
 - ⚠️ **风险标记**：10 条纯本地启发式规则 + 摘要条 ✅
 - 🔍 **Diff**：统一 / 并排视图，含 Git 原始行号 ✅
 - 🔗 **一键跳转**：GitDiagram / GitIngest / DeepWiki / GitHub.dev ✅
-- 🤖 **Agent 协同**：CLI ✅ / Skill ✅ / MCP Server（7 个只读工具）✅
+- 🤖 **Agent 协同**：CLI ✅ / Skill ✅ / MCP Server（12 个只读工具）✅
 - 🧠 **本地 AI 摘要**：Ollama，仅回环地址，默认关闭 ✅
 - 🖼️ **blob 只读预览**：图片对比与预览（PNG / JPEG / GIF / WebP / BMP / SVG，
   修改看「旧 vs 新」并排）、字节预览（前 512 字节十六进制转储）、按版本看文本 ✅
@@ -182,7 +182,7 @@ pnpm tauri dev
 MCP Server 见 [`crates/repo-prism-mcp/README.md`](crates/repo-prism-mcp/README.md)，
 Agent 使用说明见 [`skill/SKILL.md`](skill/SKILL.md)。
 
-MCP 暴露 7 个只读工具：
+MCP 暴露 12 个只读工具：
 
 | 工具 | 说明 |
 |------|------|
@@ -193,6 +193,11 @@ MCP 暴露 7 个只读工具：
 | `repoprism_remote(path)` | `origin` 的 host / owner / repo（无 remote 返回 `null`） |
 | `repoprism_blob(path, file, rev?, size_only?)` | 某个版本下单个文件的内容预览（`size_only` 只报大小、不读内容） |
 | `repoprism_impact(path, files?, window?, top?)` | 基于历史共变的可能影响面（**非**语义依赖图；`files` 为空时用当前未提交改动） |
+| `repoprism_workspace()` | 已打开的多仓库工作区会话列表 |
+| `repoprism_sessions()` | 仓库会话与其上限状态 |
+| `repoprism_review_pack(path, max_chars?)` | 提交前复核包（按预算裁剪低优先级 section） |
+| `repoprism_blame(path, file, rev?)` | 逐行 blame（按需子进程） |
+| `repoprism_hotspots(path, limit?)` | 文件改动热度（按需子进程） |
 
 ## 本地 AI（可选）
 
