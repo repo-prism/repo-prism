@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Verified
+
+- **客户端实机联调**：Cursor MCP 联调（12 工具列表 + `repoprism_inspect` 真实调用）与 Claude Code 插件 `claude plugin validate` 均由用户实机校验通过；回填 `docs/integration-matrix.md`、用户手册 §2/§4 与增长卡 G-01。Claude Desktop 与 marketplace 上架仍待用户。
+
 ## [0.7.0] - 2026-11-29
 
 ### Fixed

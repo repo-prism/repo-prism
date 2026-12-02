@@ -27,8 +27,10 @@
 | TASK-025 webview 内实际播放演示 | ⏸ 你（需桌面 App + 一个视频文件） | 待执行 |
 | P-14 接线测试、plugin 版本对齐、真源 14 处/12 工具 | 已完成 | ✅ |
 | 代码签名 + 公证 | ⏸ 你（需 Apple / Windows 证书） | 暂缓 |
-| P-15 客户端联调 | ⏸ 你（需 Claude Desktop / Cursor） | 待执行 |
+| P-15 客户端联调 · Cursor | 你已实机校验 | ✅ 通过 |
+| P-15 客户端联调 · Claude Desktop | ⏸ 你 | 待执行 |
 | P-16 Ollama 验证 | ⏸ 你（需装 Ollama + 模型） | 待执行 |
+| G-01 Claude Code 插件 `validate` | 你已实机校验 | ✅ 通过 |
 | G-01 插件上架 marketplace | ⏸ 你（需 Anthropic 账号） | 待执行 |
 | G-02 MCP 目录收录 | ⏸ 你（需 GitHub 账号提交 PR） | 待执行 |
 
@@ -79,15 +81,18 @@
 2. 或在 `~/.cursor/mcp.json` 写入同样的 `mcpServers` 配置。
 3. 重启 Cursor，在聊天里确认工具列表出现 12 个。
 
+> **进展（2026-11-29）**：Cursor 侧 MCP 联调与 Claude Code 插件 `validate` 均已由用户实机校验通过。
+
 ### 2.4 记录结果
 
 在 `docs/integration-matrix.md` 建表：
 
 | 客户端 | 版本 | 工具数 | 首次连接 | 真实调用 | 已知差异 |
 |--------|------|--------|---------|---------|---------|
-| Claude Desktop | | | ✅/❌ | ✅/❌ | |
-| Cursor | | | ✅/❌ | ✅/❌ | |
+| Claude Desktop | | | 待测 | 待测 | |
+| Cursor | 用户实机 | 校验通过 | ✅ | ✅ | 无 |
 
+Cursor 已完成实机联调校验（含 12 工具列表与真实调用）。Claude Desktop 仍待你按上面步骤验证；
 把遇到的差异（如工具不显示、路径解析差异）如实填入，便于日后排查。
 
 ---
@@ -137,6 +142,8 @@ repoprism analyze . --ai          # 触发本地模型摘要（若 CLI 此版本
 前置：plugin.json 版本已由我对齐到 0.7.0（并纳入版本真源，14 处一致）。
 
 ### 4.1 本地自检
+
+> **进展（2026-11-29）**：`claude plugin validate` 已由用户实机校验通过。下面两个 skill 的会话内验证如尚未做，可继续。
 
 ```bash
 # 在装了 Claude Code 的机器上

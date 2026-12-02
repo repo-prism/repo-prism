@@ -5,7 +5,7 @@
 
 | 卡 | 主题 | 代码层 | 用户层 | 状态 |
 |----|------|--------|--------|------|
-| G-01 | Claude Code 插件上架 | plugin.json 0.5.0→0.6.0 并纳入版本真源（14 处一致，含反证） | 本地 validate + 提交 marketplace | ⏸ 待用户 |
+| G-01 | Claude Code 插件上架 | plugin.json 0.5.0→0.6.0 并纳入版本真源（14 处一致，含反证） | 本地 validate ✅ 已通过；提交 marketplace ⏸ 待用户 | ⏸ 待用户（上架） |
 | G-02 | MCP 目录收录 | `npx -y @repoprism/mcp` 冷启动 12 工具已验证 | 向各目录站提交 PR | ⏸ 待用户 |
 | G-03 | VS Code 扩展 | 评估中，无代码改动 | 需先定 ROI | 评估 |
 | G-04 | 目录站投放 | 沿用既有 growth-plan 物料 | 按 landing-runbook 步骤 6 | ⏸ 待用户 |
